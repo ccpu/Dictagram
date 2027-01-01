@@ -105,6 +105,8 @@ For scripts, set `DICTAGRAM_DATA` to an absolute path to use a profile directly 
 
 Make it yours under **Dictation**: pick the key (Right Ctrl, Right Alt, Caps Lock, an F key, Insert, Scroll Lock, Menu or a mouse side button) and how it works (tap or hold, hold only, tap only or double-tap). No Right Ctrl on your keyboard (some laptops and tablets have none)? Pick another key on the last page of the first run, or under **Dictation**; you can also press your own key or combination. Accuracy depends on the language, your microphone and the noise around you; names and rare words can come out wrong.
 
+To use a mouse button that sends a key combination, choose **Dictation → Shortcut → Other…** and press the combination on your keyboard. Turn on **Allow remapped shortcuts**. This is off by default because other apps can send the same combination to start dictation. If your mouse sends a quick tap even when held, choose **Tap only** and click once to start and again to finish.
+
 ## For AI agents and scripts
 
 The quickest way is the **AI agents** page in the app. It lists the agents found on this PC; switch one on and Dictagram adds its MCP server to that agent's settings, leaving the rest of the file as it was. The server (`dictagram-cli mcp`) offers five tools: `transcribe`, `make_subtitles`, `read_draft`, `finish_subtitles` and `list_languages`. Subtitles made this way start as a draft: the agent has to open every page and answer each doubtful line before any file is written. The same page switches the server off. Your audio stays on your PC; the text an agent receives is then handled by that agent.

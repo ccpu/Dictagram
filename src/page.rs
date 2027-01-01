@@ -181,6 +181,7 @@ impl App {
             formats: self.cfg.formats.clone(),
             talk: self.cfg.talk_key.clone(),
             talk_mode: self.cfg.talk_mode.clone(),
+            allow_remapped: self.cfg.allow_remapped,
             capturing_talk: self.capturing_talk,
             panel: self.cfg.panel.clone(),
             sounds: self.cfg.sounds,
@@ -460,7 +461,7 @@ impl App {
             Item::PickBox(big) => self.cfg.largest_box = big,
             Item::TalkKey(name) => {
                 self.cfg.talk_key = name.into();
-                sys::set_talk_key(name);
+                sys::set_talk_key(name, self.cfg.allow_remapped);
             }
             Item::TalkCapture => {
                 self.capturing_talk = true;
@@ -468,6 +469,10 @@ impl App {
                 self.refresh();
             }
             Item::TalkMode(mode) => self.cfg.talk_mode = mode.into(),
+            Item::AllowRemapped => {
+                self.cfg.allow_remapped = !self.cfg.allow_remapped;
+                sys::set_talk_key(&self.cfg.talk_key, self.cfg.allow_remapped);
+            }
             Item::PanelSize(name) => self.cfg.panel = name.into(),
             Item::KeepReady(seconds) => {
                 self.cfg.keep_ready = seconds;
@@ -892,7 +897,7 @@ impl App {
             };
             self.cfg.talk_key = name;
             self.cfg.save();
-            sys::set_talk_key(&self.cfg.talk_key);
+            sys::set_talk_key(&self.cfg.talk_key, self.cfg.allow_remapped);
         }
         self.status.clear();
         self.capturing_talk = false;

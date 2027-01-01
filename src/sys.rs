@@ -45,6 +45,7 @@ pub struct Config {
     pub talk_key: String,
     /// What that key does: one of `TALK_MODES`.
     pub talk_mode: String,
+    pub allow_remapped: bool,
     /// Size of the dictation panel: small, normal or large.
     pub panel: String,
     /// A soft tick when listening starts and ends.
@@ -117,7 +118,7 @@ pub fn data_dir() -> PathBuf {
 impl Config {
     /// As installed: Right Ctrl.
     pub fn new() -> Config {
-        Config { lang: String::new(), mixed: true, paragraphs: true, paste: true, enter: false, find_box: true, largest_box: false, paste_note: true, autostart: false, auto_stop: 0, mic: String::new(), history: false, subtitles: String::new(), file_langs: String::new(), archived: String::new(), formats: "srt".into(), talk_key: "rctrl".into(), talk_mode: "tap-hold".into(), panel: "normal".into(), sounds: false, no_period: false, latin_digits: false, voice_commands: true, live_commands: true, say_lang: String::new(), agent_server: false, keep_ready: 30, out_dir: String::new(), panel_style: "live".into(), panel_top: false, motion: true, cancel_vk: VK_ESCAPE as u32, cancel_mods: 0, mute: true, paste_way: "ctrl-v".into(), keep_clipboard: false, keep_audio: 0, again_vk: AGAIN_ARROW, again_mods: 0 }
+        Config { lang: String::new(), mixed: true, paragraphs: true, paste: true, enter: false, find_box: true, largest_box: false, paste_note: true, autostart: false, auto_stop: 0, mic: String::new(), history: false, subtitles: String::new(), file_langs: String::new(), archived: String::new(), formats: "srt".into(), talk_key: "rctrl".into(), talk_mode: "tap-hold".into(), allow_remapped: false, panel: "normal".into(), sounds: false, no_period: false, latin_digits: false, voice_commands: true, live_commands: true, say_lang: String::new(), agent_server: false, keep_ready: 30, out_dir: String::new(), panel_style: "live".into(), panel_top: false, motion: true, cancel_vk: VK_ESCAPE as u32, cancel_mods: 0, mute: true, paste_way: "ctrl-v".into(), keep_clipboard: false, keep_audio: 0, again_vk: AGAIN_ARROW, again_mods: 0 }
     }
 
     pub fn load() -> Config {
@@ -154,6 +155,7 @@ impl Config {
             "archived" => c.archived = v.to_string(),
             "formats" => c.formats = v.to_string(),
                 "talk_key" => c.talk_key = v.to_string(),
+                "allow_remapped" => c.allow_remapped = v == "true",
                 "talk_mode" if TALK_MODES.contains(&v) => c.talk_mode = v.to_string(),
                 "panel" => c.panel = v.to_string(),
                 "sounds" => c.sounds = v == "true",
@@ -205,8 +207,8 @@ impl Config {
             c.lang, c.mixed, c.paragraphs, c.paste, c.enter, c.autostart, c.auto_stop, c.mic, c.history, c.subtitles, c.archived, c.file_langs, c.formats, c.talk_key, c.talk_mode, c.panel, c.sounds, c.no_period, c.latin_digits, c.voice_commands, c.agent_server, c.keep_ready, c.find_box, c.largest_box, c.paste_note, c.out_dir
         );
         let more = format!(
-            "panel_style={}\npanel_top={}\nmotion={}\ncancel_vk={}\ncancel_mods={}\nmute={}\npaste_way={}\nkeep_clipboard={}\nkeep_audio={}\npaste_again_vk={}\npaste_again_mods={}\nlive_commands={}\nsay_lang={}\nmute_set=1\nvoice_set=1\n",
-            c.panel_style, c.panel_top, c.motion, c.cancel_vk, c.cancel_mods, c.mute, c.paste_way, c.keep_clipboard, c.keep_audio, c.again_vk, c.again_mods, c.live_commands, c.say_lang
+            "panel_style={}\npanel_top={}\nmotion={}\ncancel_vk={}\ncancel_mods={}\nmute={}\npaste_way={}\nkeep_clipboard={}\nkeep_audio={}\npaste_again_vk={}\npaste_again_mods={}\nlive_commands={}\nsay_lang={}\nallow_remapped={}\nmute_set=1\nvoice_set=1\n",
+            c.panel_style, c.panel_top, c.motion, c.cancel_vk, c.cancel_mods, c.mute, c.paste_way, c.keep_clipboard, c.keep_audio, c.again_vk, c.again_mods, c.live_commands, c.say_lang, c.allow_remapped
         );
         let _ = std::fs::write(data_dir().join("settings.txt"), text + &more);
     }
@@ -327,6 +329,9 @@ fn set_clipboard(owner: HWND, text: &str) -> bool {
     })
 }
 
+// Don't turn our own paste, caret movement or menu masking into a talk shortcut.
+const OWN_KEY: usize = 0x44_47_4B;
+
 fn key(vk: u16, up: bool) {
     #[cfg(feature = "uitest")]
     if true {
@@ -339,7 +344,7 @@ fn key(vk: u16, up: bool) {
     let flags = if up { KEYEVENTF_KEYUP } else { 0 } | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
     let input = INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: OWN_KEY } },
     };
     unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) };
 }
@@ -508,7 +513,7 @@ fn type_text(text: &str) {
     let send = |unit: u16, flags: u32| {
         let input = INPUT {
             r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: 0, wScan: unit, dwFlags: KEYEVENTF_UNICODE | flags, time: 0, dwExtraInfo: 0 } },
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: 0, wScan: unit, dwFlags: KEYEVENTF_UNICODE | flags, time: 0, dwExtraInfo: OWN_KEY } },
         };
         unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) };
     };
@@ -769,6 +774,9 @@ pub fn tell(text: &str) {
 static TARGET: AtomicIsize = AtomicIsize::new(0);
 static ID: AtomicI32 = AtomicI32::new(0);
 static HELD: AtomicBool = AtomicBool::new(false);
+static ALLOW_REMAPPED: AtomicBool = AtomicBool::new(false);
+// Only the source that pressed a combination can release it.
+static REMAPPED_HELD: AtomicBool = AtomicBool::new(false);
 
 static TOUCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static PASTED: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
@@ -1006,7 +1014,8 @@ pub fn how_to(key: &str, mode: &str) -> String {
     }
 }
 
-pub fn set_talk_key(name: &str) {
+pub fn set_talk_key(name: &str, allow_remapped: bool) {
+    ALLOW_REMAPPED.store(allow_remapped, Relaxed);
     let key = talk_vk(name);
     if TALK.swap(key, Relaxed) != key {
         HELD.store(false, Relaxed);
@@ -1178,31 +1187,44 @@ unsafe extern "system" fn right_ctrl(code: i32, wp: usize, lp: isize) -> isize {
     if code >= 0 {
         let key = unsafe { &*(lp as *const KBDLLHOOKSTRUCT) };
         let down = wp as u32 == WM_KEYDOWN || wp as u32 == WM_SYSKEYDOWN;
-        if key.flags & LLKHF_INJECTED == 0 {
-            if captured(key.vkCode, down) {
+        if key.flags & LLKHF_LOWER_IL_INJECTED != 0 || key.dwExtraInfo == OWN_KEY {
+            return unsafe { CallNextHookEx(null_mut(), code, wp, lp) };
+        }
+        let injected = key.flags & LLKHF_INJECTED != 0;
+        if !injected && captured(key.vkCode, down) {
+            return 1;
+        }
+        let send = |what: usize| post(what, key.time);
+        let talk = TALK.load(Relaxed);
+        let (main, need) = (talk & 0xFFFF, talk >> 16);
+        // Mouse software may send the chosen combination, never a single talk key.
+        if need != 0 && key.vkCode == main {
+            let enabled = !injected || (ALLOW_REMAPPED.load(Relaxed) && CAPTURE.load(Relaxed) == 0);
+            let same = REMAPPED_HELD.load(Relaxed) == injected;
+            // Even after switching remapping off, finish the press we already took.
+            if !down && same && HELD.swap(false, Relaxed) {
+                send(0);
                 return 1;
             }
-            let send = |what: usize| post(what, key.time);
-            let talk = TALK.load(Relaxed);
-            let (main, need) = (talk & 0xFFFF, talk >> 16);
-            // a combination: only its main key is ours, and only when the others are down
-            if need != 0 && key.vkCode == main {
-                // after a long silence a down is no repeat: the release never arrived
-                if down && key.time.wrapping_sub(LAST.swap(key.time, Relaxed)) > 2500 && HELD.swap(false, Relaxed) {
+            // After a long silence a down is no repeat: the release never arrived.
+            if down {
+                let stale = key.time.wrapping_sub(LAST.load(Relaxed)) > 2500;
+                if stale && enabled && (same || modifiers() == need) && HELD.swap(false, Relaxed) {
                     send(0);
                 }
-                if down && (HELD.load(Relaxed) || modifiers() == need) {
+                let take = if HELD.load(Relaxed) { same } else { enabled && modifiers() == need };
+                if take {
+                    LAST.store(key.time, Relaxed);
                     if !HELD.swap(true, Relaxed) {
+                        REMAPPED_HELD.store(injected, Relaxed);
                         send(1);
                         mask();
                     }
                     return 1;
                 }
-                if !down && HELD.swap(false, Relaxed) {
-                    send(0);
-                    return 1;
-                }
             }
+        }
+        if !injected {
             // Right Ctrl + ←: the last words again. The arrow, its repeats and its release are kept
             if key.vkCode == AGAIN_ARROW {
                 if down {
@@ -1416,10 +1438,19 @@ mod tests {
     }
 
     fn press_at(vk: u32, down: bool, time: u32) -> (Vec<usize>, bool) {
-        let key = KBDLLHOOKSTRUCT { vkCode: vk, scanCode: 0, flags: 0, time, dwExtraInfo: 0 };
+        key_event(vk, down, time, 0, 0)
+    }
+
+    fn key_event(vk: u32, down: bool, time: u32, flags: u32, extra: usize) -> (Vec<usize>, bool) {
+        let key = KBDLLHOOKSTRUCT { vkCode: vk, scanCode: 0, flags, time, dwExtraInfo: extra };
         let mut msg: MSG = unsafe { std::mem::zeroed() };
         unsafe { PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE) };
-        let what = if down { WM_KEYDOWN } else { WM_KEYUP };
+        let what = match (down, flags & LLKHF_ALTDOWN != 0) {
+            (true, true) => WM_SYSKEYDOWN,
+            (false, true) => WM_SYSKEYUP,
+            (true, false) => WM_KEYDOWN,
+            (false, false) => WM_KEYUP,
+        };
         let kept = unsafe { right_ctrl(0, what as usize, (&raw const key) as isize) } == 1;
         let mut sent = Vec::new();
         while unsafe { PeekMessageW(&mut msg, null_mut(), WM_APP, WM_APP, PM_REMOVE) } != 0 {
@@ -1430,6 +1461,45 @@ mod tests {
 
     /// The hook's state is shared: one test at a time.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn remapped_combinations_require_opt_in_and_match_the_press() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        ID.store(WM_APP as i32, Relaxed);
+        TARGET.store(0, Relaxed);
+        let cfg = Config::read("talk_key=chord:1:32\n");
+        assert!(!cfg.allow_remapped);
+        set_talk_key(&cfg.talk_key, cfg.allow_remapped);
+        let flags = LLKHF_INJECTED | LLKHF_ALTDOWN;
+        let space = |down| key_event(0x20, down, 100, flags, 0);
+        MODS.with(|m| m.set(1));
+        assert_eq!(space(true), (vec![], false));
+        let enabled = Config::read("allow_remapped=true\n").allow_remapped;
+        set_talk_key(&cfg.talk_key, enabled);
+        assert_eq!(key_event(0x20, true, 100, flags | LLKHF_LOWER_IL_INJECTED, 0), (vec![], false));
+        assert_eq!(key_event(0x20, true, 100, flags, OWN_KEY), (vec![], false));
+        assert_eq!(key_event(0x41, true, 100, flags, 0), (vec![], false));
+        MODS.with(|m| m.set(3));
+        assert_eq!(space(true), (vec![], false));
+        MODS.with(|m| m.set(1));
+        assert_eq!(space(true), (vec![1], true));
+        assert_eq!(space(true), (vec![], true));
+        assert_eq!(press(0x20, false), (vec![], false));
+        MODS.with(|m| m.set(0)); // Alt can be released before Space
+        set_talk_key(&cfg.talk_key, false);
+        assert_eq!(space(false), (vec![0], true));
+        assert_eq!(space(false), (vec![], false));
+        MODS.with(|m| m.set(1));
+        assert_eq!(space(true), (vec![], false));
+        set_talk_key(&cfg.talk_key, true);
+        assert_eq!(press(0x20, true), (vec![1], true));
+        assert_eq!(space(false), (vec![], false));
+        assert_eq!(press(0x20, false), (vec![0], true));
+        MODS.with(|m| m.set(0));
+        set_talk_key("rctrl", true);
+        assert_eq!(key_event(0xA3, true, 100, LLKHF_INJECTED, 0), (vec![], false));
+        set_talk_key("rctrl", false);
+    }
 
     #[test]
     fn a_combination_talks_like_any_key() {

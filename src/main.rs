@@ -291,7 +291,7 @@ impl App {
     }
 
     fn register(&mut self) {
-        sys::set_talk_key(&self.cfg.talk_key);
+        sys::set_talk_key(&self.cfg.talk_key, self.cfg.allow_remapped);
         sys::hook_right_ctrl(self.main, WM_CTRL as i32);
         self.bind_again();
         overlay::look(&self.cfg.panel_style, self.cfg.panel_top, self.cfg.motion);
