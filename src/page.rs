@@ -211,10 +211,9 @@ impl App {
             silence: crate::silence_name(self.cfg.auto_stop),
             packs,
             folder: models_dir().display().to_string(),
+            data_folder: dictagram::data_dir().display().to_string(),
             space,
             keep_history: self.cfg.history,
-            update: crate::update::STATE.lock().unwrap().clone(),
-            auto_update: self.cfg.auto_update,
             mute: self.cfg.mute,
             keep_clipboard: self.cfg.keep_clipboard,
             paste_way: self.cfg.paste_way.clone(),
@@ -257,10 +256,6 @@ impl App {
         let mut r: RECT = unsafe { std::mem::zeroed() };
         unsafe { GetWindowRect(self.page, &mut r) };
         canvas::present(self.page, &pix, r.left, r.top, 255);
-        // the spinner turns while a new version is on its way
-        if matches!(model.update, crate::update::State::Downloading(_)) {
-            self.animate();
-        }
     }
 
     fn animate(&self) {
@@ -313,6 +308,10 @@ impl App {
 
     /// Reads each agent's settings when the page is opened or changed, never while drawing.
     pub(crate) fn look_agents(&mut self) {
+        self.agents.clear();
+        if !self.cfg.agent_server {
+            return;
+        }
         use dictagram::agents::{AGENTS, Roots, state};
         let (roots, cli) = (Roots::here(), cli_path());
         self.agents = AGENTS.iter().enumerate().map(|(i, (id, _))| (i as u8, state(id, &roots, &cli))).collect();
@@ -320,6 +319,9 @@ impl App {
 
     /// One agent's button connects or removes it; "Connect all" only ever connects.
     fn set_agents(&mut self, which: Option<u8>) {
+        if !self.cfg.agent_server {
+            return;
+        }
         use dictagram::agents::{AGENTS, Roots, State, connect, disconnect};
         // a test never touches the settings of the agents on this PC
         #[cfg(feature = "uitest")]
@@ -373,7 +375,11 @@ impl App {
             Item::Digits => self.cfg.latin_digits = !self.cfg.latin_digits,
             Item::Commands => self.cfg.voice_commands = !self.cfg.voice_commands,
             Item::LiveCommands => self.cfg.live_commands = !self.cfg.live_commands,
-            Item::AgentServer => self.cfg.agent_server = !self.cfg.agent_server,
+            Item::AgentServer => {
+                self.cfg.agent_server = !self.cfg.agent_server;
+                self.scroll = 0.0;
+                self.look_agents();
+            }
             Item::Autostart => {
                 self.cfg.autostart = !(self.cfg.autostart && !sys::autostart_blocked());
                 sys::set_autostart(self.cfg.autostart);
@@ -474,23 +480,13 @@ impl App {
                         sys::set_autostart(false);
                     }
                     self.cfg = sys::Config::new();
-                    crate::update::AUTO.store(self.cfg.auto_update, Ordering::SeqCst);
+                    self.agents.clear();
                     self.register();
                     let _ = self.tx.send(crate::worker::Cmd::Wake);
                     self.status = "All settings are back to how they were installed.".into();
                 }
             }
             Item::Web(address) => open(std::path::Path::new(address)),
-            Item::AutoUpdate(on) => {
-                self.cfg.auto_update = on;
-                crate::update::AUTO.store(on, Ordering::SeqCst);
-                if on {
-                    crate::update::check(true, crate::update_news(self.main as isize));
-                }
-            }
-            Item::UpdateCheck => crate::update::check(self.cfg.auto_update, crate::update_news(self.main as isize)),
-            Item::UpdateGet => crate::update::check(true, crate::update_news(self.main as isize)),
-            Item::UpdateInstall => crate::update::install(crate::update_news(self.main as isize)),
             Item::Section(n) => {
                 settings::SECTION.store(n, Ordering::SeqCst);
                 self.scroll = 0.0;
@@ -521,6 +517,13 @@ impl App {
                 self.animate();
             }
             Item::DataFolder => open(&sys::data_dir()),
+            Item::ExportsOpen => {
+                if let Some(dir) = dictagram::data::exports_dir() {
+                    let _ = std::fs::create_dir_all(&dir);
+                    open(&dir);
+                }
+            }
+            Item::DataChoose => return Some(After::ChooseData),
             Item::Forget(i) => {
                 if i < self.history.len() {
                     let at = self.history.len() - 1 - i;
@@ -602,6 +605,7 @@ impl App {
             }
             Item::Agent(i) => self.set_agents(Some(i)),
             Item::AgentAll => self.set_agents(None),
+            Item::AgentCopy if !self.cfg.agent_server => return None,
             Item::AgentCopy => {
                 let text = dictagram::agents::manual(&cli_path());
                 self.status = if sys::deliver(self.main, &text, false, false) { "Copied the setup.".into() } else { "The clipboard is busy, try again.".into() };
@@ -1069,8 +1073,7 @@ pub(crate) unsafe extern "system" fn page_proc(hwnd: HWND, msg: u32, wp: WPARAM,
             // long enough for the first run to melt away
             let done = Duration::from_millis(700);
             let hidden = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(a.page) } == 0;
-            let fetching = matches!(*crate::update::STATE.lock().unwrap(), crate::update::State::Downloading(_));
-            if hidden || (!fetching && a.onboard.is_none() && !settings::moving() && !crate::player::busy() && a.entered.elapsed() > done && a.flip.is_none_or(|(_, t)| t.elapsed() > done)) {
+            if hidden || (a.onboard.is_none() && !settings::moving() && !crate::player::busy() && a.entered.elapsed() > done && a.flip.is_none_or(|(_, t)| t.elapsed() > done)) {
                 if hidden {
                     crate::player::pause();
                 }

@@ -50,7 +50,7 @@ pub fn render(dir: &Path) {
     words.extend([word("speech", Kind::Final), word("recognition", Kind::Final)]);
     words.push(word("\u{635}\u{62D}\u{628}\u{62A}", Kind::Open));
     words.push(word("\u{6A9}\u{646}\u{645}", Kind::Tail));
-    let mut view = overlay::View { language: "Persian".into(), was: "English".into(), swap: 1.0, age: 0.9, copied: false, words, ms: 14_100, level: 0.5, paused: false, finishing: false, polishing: false, clock: 0.45, message: String::new(), update: false, made: Vec::new(), commands: Vec::new() };
+    let mut view = overlay::View { language: "Persian".into(), was: "English".into(), swap: 1.0, age: 0.9, copied: false, words, ms: 14_100, level: 0.5, paused: false, finishing: false, polishing: false, clock: 0.45, message: String::new(), made: Vec::new(), commands: Vec::new() };
     let panel = |name: &str, view: &overlay::View, p: &mut Painter| {
         overlay::draw(p, view, 1.5, None);
         std::thread::sleep(std::time::Duration::from_millis(2200));
@@ -125,7 +125,7 @@ pub fn render(dir: &Path) {
     let mut model = settings::Model {
         onboard: None,
         tab: Tab::Dictation, job: None, queue: Vec::new(), staged: Vec::new(), subtitles: Default::default(), file_langs: vec![("az", false), ("en", true), ("fa", true), ("tr", false)], formats: "srt,txt".into(),
-        talk: "rctrl".into(), talk_mode: "tap-hold".into(), capturing_talk: false, panel: "normal".into(), sounds: false, no_period: false, latin_digits: true, voice_commands: true, live_commands: true, say_open: false, say_picking: false, say_in: "fa", say_auto: true, agent_server: true, agents: Vec::new(), keep_ready: 30, out_dir: String::new(), language: "Auto-Detect".into(), language_note: "Auto-Detect picks it sentence by sentence".into(), mixed: true, paragraphs: true, paste: true, enter: false, find_box: true, largest_box: false, paste_note: true, autostart: false,
+        talk: "rctrl".into(), talk_mode: "tap-hold".into(), capturing_talk: false, panel: "normal".into(), sounds: false, no_period: false, latin_digits: true, voice_commands: true, live_commands: true, say_open: false, say_picking: false, say_in: "fa", say_auto: true, agent_server: false, agents: Vec::new(), keep_ready: 30, out_dir: String::new(), language: "Auto-Detect".into(), language_note: "Auto-Detect picks it sentence by sentence".into(), mixed: true, paragraphs: true, paste: true, enter: false, find_box: true, largest_box: false, paste_note: true, autostart: false,
         languages: vec![
             lang("fa", State::Installed, true, true), lang("en", State::Installed, false, true), lang("tr", State::Installed, false, false),
             lang("ar", State::Loading { done: 13_000_000, total: 31_000_000, speed: 240_000.0, waiting: None, core: false, queued: false }, false, true), lang("de", State::Missing, false, false), lang("zh", State::Missing, false, false),
@@ -133,8 +133,9 @@ pub fn render(dir: &Path) {
         query: String::new(),
         words: Default::default(),
         status: String::new(), hover: Some(settings::Item::Select("en")), flip: None, entered: 1.0,
+        data_folder: "C:\\Users\\you\\AppData\\Roaming\\Dictagram".into(),
         mic: "Windows default".into(), silence: "Off".into(), folder: "C:\\Users\\you\\AppData\\Local\\Dictagram\\models".into(),
-        space: "Models use 154 MB \u{b7} 27.6 GB free on this drive".into(), keep_history: true, mute: false, keep_clipboard: false, paste_way: "ctrl-v".into(), cancel: "Esc".into(), capturing_cancel: false, again: crate::sys::again_name(0, crate::sys::AGAIN_ARROW), capturing_again: false, keep_audio: 5, update: crate::update::State::Latest, auto_update: true,
+        space: "Models use 154 MB \u{b7} 27.6 GB free on this drive".into(), keep_history: true, mute: false, keep_clipboard: false, paste_way: "ctrl-v".into(), cancel: "Esc".into(), capturing_cancel: false, again: crate::sys::again_name(0, crate::sys::AGAIN_ARROW), capturing_again: false, keep_audio: 5,
         history: vec![("12-27 14:05".into(), "Can you check why the application feels slow when I speak? It should show every word immediately.".into(), Some(8), true, "a.wav".into()), ("12-27 13:58".into(), fa.into(), None, false, "b".into())],
         packs: [("en-fa.tzf", "English + Persian", State::Missing), ("fa.tzf", "Persian", State::Installed), ("tr-az.tzf", "Turkish + Azerbaijani", State::Installed), ("ar.tzf", "Arabic", State::Loading { done: 13_000_000, total: 31_000_000, speed: 240_000.0, waiting: None, core: false, queued: false }), ("fr-de.tzf", "French + German", State::Partial(9_000_000)), ("ja.tzf", "Japanese", State::Failed("network error: the connection was reset".into())), ("zh.tzf", "Chinese", State::Missing)]
             .into_iter().enumerate().map(|(pack, (file, title, state))| settings::Pack { pack, file, title: title.into(), bytes: 31_300_000, state }).collect(),
@@ -243,16 +244,10 @@ pub fn render(dir: &Path) {
     page("releases-scrolled.png", &model, &mut p, 700.0);
     settings::NEWS.store(false, std::sync::atomic::Ordering::SeqCst);
     let _ = settings::draw(&mut p, &model, 885, 1600, 1.5, 0.0, false).0.save_png(dir.join("about_tall.png"));
-    model.update = crate::update::State::Ready(crate::update::Release { version: "0.2.0".into(), url: String::new(), sha256: String::new() });
-    page("about_ready.png", &model, &mut p, 420.0);
 
-    {
-        use dictagram::agents::{AGENTS, State};
-        (model.tab, model.entered, model.hover) = (Tab::Agents, 2.4, None);
-        model.agents = (0..AGENTS.len() as u8).map(|i| (i, match i { 0 => State::Connected, 1 | 4 | 9 => State::Ready, 8 => State::Moved, _ => State::Missing })).collect();
-        page("agents.png", &model, &mut p, 0.0);
-        let _ = settings::draw(&mut p, &model, 885, 1600, 1.5, 0.0, false).0.save_png(dir.join("agents_tall.png"));
-    }
+    (model.tab, model.entered, model.hover) = (Tab::Agents, 2.4, None);
+    page("agents.png", &model, &mut p, 0.0);
+    let _ = settings::draw(&mut p, &model, 885, 1600, 1.5, 0.0, false).0.save_png(dir.join("agents_tall.png"));
 
     // what one frame of the settings window costs, at the size and scale of a 125% screen
     let mut times = String::new();
@@ -284,7 +279,7 @@ pub fn promo(dir: &Path) {
         ("Persian", "امروز با تیم یه meeting داریم و بعدش این feature جدید رو push می‌کنیم روی GitHub."),
     ];
     let mut frames = Vec::new();
-    let mut view = overlay::View { language: "Auto".into(), was: String::new(), swap: 1.0, age: 0.0, copied: false, words: Vec::new(), ms: 0, level: 0.0, paused: false, finishing: false, polishing: false, clock: 0.0, message: String::new(), update: false, made: Vec::new(), commands: Vec::new() };
+    let mut view = overlay::View { language: "Auto".into(), was: String::new(), swap: 1.0, age: 0.0, copied: false, words: Vec::new(), ms: 0, level: 0.0, paused: false, finishing: false, polishing: false, clock: 0.0, message: String::new(), made: Vec::new(), commands: Vec::new() };
     let start = std::time::Instant::now();
     let mut tick = 0u32;
     let mut shoot = |view: &mut overlay::View, p: &mut Painter| {

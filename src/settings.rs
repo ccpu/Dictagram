@@ -31,7 +31,7 @@ pub enum Item { Win(u8), Agent(u8), AgentAll, AgentCopy, AgentServer, Commands, 
     File, FileLangs, Format(&'static str), Stop, Copy, Folder, Close, Auto, Archive(&'static str), Select(&'static str), Download(usize), Remove(usize),
     Pause(usize), Discard(usize), CopyLink(usize), Row(usize), ModelsOpen, ModelsMove, Import,
     Mic, Silence, KeepHistory, ClearHistory, Entry(usize), CopyEntry(usize), Seek(usize), Expand(&'static str), Use(&'static str, usize),
-    TalkKey(&'static str), TalkCapture, TalkMode(&'static str), PanelSize(&'static str), KeepReady(u32), Sounds, NoPeriod, Digits, Reset, Web(&'static str), DataFolder, AutoUpdate(bool), UpdateCheck, UpdateGet, UpdateInstall,
+    TalkKey(&'static str), TalkCapture, TalkMode(&'static str), PanelSize(&'static str), KeepReady(u32), Sounds, NoPeriod, Digits, Reset, Web(&'static str), DataFolder, DataChoose, ExportsOpen,
     News, Release(u8), Forget(usize), Mute, KeepClipboard, PasteWay(&'static str), CancelKey(u32), CancelCapture, AgainKey(u32), AgainCapture, Redo, KeepAudio(u32), Play(usize), Again(usize), Star(usize), SaveAudio(usize), Recordings, Export, Unqueue(usize), OutHere, OutPick,
     Section(u8), PanelStyle(&'static str), PanelTop(bool), Motion, Cue(usize), SaveCues(bool), Start, Unstage(usize), ClearStaged, Setup, Onboard(u8), Pick(usize),
     WordsBack, WordsOpenFile, WordsFilter(u8), WordAdd(bool), WordEdit(usize, u8), WordBox(u8), WordSave, WordDrop, WordDel(usize), WordsExamples,
@@ -212,6 +212,7 @@ pub struct Model {
     pub silence: String,
     pub packs: Vec<Pack>,
     pub folder: String,
+    pub data_folder: String,
     pub space: String,
     pub keep_history: bool,
     pub mute: bool,
@@ -223,8 +224,6 @@ pub struct Model {
     pub again: String,
     pub capturing_again: bool,
     pub keep_audio: u32,
-    pub update: crate::update::State,
-    pub auto_update: bool,
     /// (when, text, seconds of the kept recording), newest first.
     pub history: Vec<(String, String, Option<u32>, bool, String)>,
     pub languages: Vec<Lang>,
@@ -308,9 +307,9 @@ fn icon_of(i: Item) -> Option<Icon> {
         Item::Paragraphs => Icon::Lines, Item::AgainKey(_) | Item::AgainCapture => Icon::Lines, Item::Words => Icon::Pen, Item::SayOpen => Icon::Note, Item::Mic | Item::Auto => Icon::Mic,
         Item::Silence | Item::KeepHistory => Icon::Clock, Item::ClearHistory => Icon::Bin,
         Item::Paste => Icon::Check, Item::Enter => Icon::Enter, Item::FindBox => Icon::Field, Item::PasteNote => Icon::Note, Item::Autostart => Icon::Power,
-        Item::ModelsOpen | Item::ModelsMove | Item::DataFolder | Item::Recordings => Icon::Folder, Item::Import => Icon::Box,
+        Item::ModelsOpen | Item::ModelsMove | Item::DataFolder | Item::DataChoose | Item::ExportsOpen | Item::Recordings => Icon::Folder, Item::Import => Icon::Box,
         Item::Commands => Icon::Mic, Item::LiveCommands => Icon::Transcribe, Item::Sounds | Item::Mute => Icon::Sound, Item::KeepClipboard => Icon::Note, Item::Digits => Icon::Number, Item::NoPeriod => Icon::Stop,
-        Item::Reset => Icon::Reset, Item::Web(_) => Icon::Link, Item::UpdateCheck => Icon::Reset, Item::UpdateGet => Icon::Box, Item::UpdateInstall => Icon::Box, Item::Export => Icon::Save, Item::Motion => Icon::Swap, Item::News => Icon::Lines,
+        Item::Reset => Icon::Reset, Item::Web(_) => Icon::Link, Item::Export => Icon::Save, Item::Motion => Icon::Swap, Item::News => Icon::Lines,
         _ => return None,
     })
 }
@@ -749,11 +748,12 @@ impl Page<'_> {
 
     fn storage(&mut self, m: &Model) {
         self.title("Where models live");
-        self.group(vec![
-            row("Models folder", &m.folder, Right::Value("Open".into()), Item::ModelsOpen),
-            row("Move to another folder", &m.space, Right::Value("Choose\u{2026}".into()), Item::ModelsMove),
-            row("Import a file", "A .gz or .tzf you fetched with a browser or download manager", Right::Value("Browse\u{2026}".into()), Item::Import),
-        ]);
+        let mut rows = vec![row("Models folder", &m.folder, Right::Value("Open".into()), Item::ModelsOpen)];
+        if dictagram::data::root().is_none() {
+            rows.push(row("Move to another folder", &m.space, Right::Value("Choose\u{2026}".into()), Item::ModelsMove));
+        }
+        rows.push(row("Import a file", "A .gz or .tzf you fetched with a browser or download manager", Right::Value("Browse\u{2026}".into()), Item::Import));
+        self.group(rows);
     }
 
     /// One card of controls, a search field, then the dictations as cards under their day.
@@ -1034,17 +1034,22 @@ impl Page<'_> {
         use dictagram::agents::{AGENTS, State as Link};
         let (s, x, w) = (self.s, self.x, self.w);
         let here: Vec<(u8, Link)> = m.agents.iter().copied().filter(|a| a.1 != Link::Missing).collect();
-        self.wiring(&here);
+        if m.agent_server {
+            self.wiring(&here);
+        }
         let y = self.y;
         self.card([x, y, w, 62.0 * s], 16.0);
-        self.text("Agent server", x + 18.0 * s, y + 10.0 * s, w - 90.0 * s, 14.0, WHITE, true, None);
-        let note = if m.agent_server { "Connected agents can transcribe on this PC" } else { "Off: no tools are offered, nothing is loaded" };
+        self.text("AI agent integration", x + 18.0 * s, y + 10.0 * s, w - 90.0 * s, 14.0, WHITE, true, None);
+        let note = if m.agent_server { "Connected agents can transcribe on this PC" } else { "Off. No agent settings are read or changed." };
         let note = self.fit(note, w - 90.0 * s, 12.0);
         self.text(&note, x + 18.0 * s, y + 33.0 * s, w - 90.0 * s, 12.0, GREY, false, None);
         self.switch(x + w - 56.0 * s, y + 20.0 * s, m.agent_server, Some(Item::AgentServer));
         self.hits.push(([x, y, w, 62.0 * s], Item::AgentServer));
         self.y += 72.0 * s;
 
+        if !m.agent_server {
+            return;
+        }
         if here.is_empty() {
             const MAIN: [(u8, &str); 5] = [(0, "Anthropic's chat app"), (1, "Anthropic's agent in the terminal"), (2, "OpenAI's coding agent"), (3, "An editor built around AI"), (4, "A code editor with an agent mode")];
             for (i, about) in MAIN {
@@ -1259,32 +1264,6 @@ impl Page<'_> {
             line(&mut self.pix, (bx - r * 0.1, by), (bx - r * 0.5, by + r * 0.4), white, 1.2 * s);
             line(&mut self.pix, (bx + r * 0.05, by + r * 0.4), (bx + r * 0.55, by + r * 0.4), white, 1.2 * s);
         }
-    }
-
-    /// The red dot on About's circle while a new version waits, rippling as a page opens.
-    fn update_dot(&mut self, entered: f32) {
-        let s = self.s;
-        let (x, y) = (54.0 * s, (78.0 + 4.0 + 27.0 + 5.0 * 54.0 - 14.0) * s);
-        if entered < 1.5 {
-            let t = (entered / 0.75).fract();
-            disc(&mut self.pix, x, y, (6.0 + 9.0 * t) * s, [255, 69, 58, (90.0 * (1.0 - t)) as u8]);
-        }
-        disc(&mut self.pix, x, y, 7.0 * s, [13, 14, 19, 255]);
-        disc(&mut self.pix, x, y, 5.0 * s, [255, 69, 58, 255]);
-    }
-
-    /// A download under way: a turning ring of dots and what is coming.
-    fn fetching(&mut self, label: &str) {
-        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        let turn = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32() * 1.2;
-        let (s, x, w, y) = (self.s, self.x, self.w, self.y);
-        self.card([x, y, w, 58.0 * s], 23.0);
-        for i in 0..10 {
-            let a = (i as f32 / 10.0 + turn) * std::f32::consts::TAU;
-            disc(&mut self.pix, x + 34.0 * s + a.cos() * 10.0 * s, y + 29.0 * s + a.sin() * 10.0 * s, 2.0 * s, [65, 156, 255, 25 + 23 * i]);
-        }
-        self.text(label, x + 60.0 * s, y + 19.0 * s, w - 80.0 * s, 14.0, WHITE, true, None);
-        self.y += 72.0 * s;
     }
 
     /// How the subtitles are cut: three choices, and what the chosen one is for.
@@ -1543,11 +1522,15 @@ impl Page<'_> {
         self.group(vec![row("Spoken language", &note, Right::Value(value), Item::FileLangs)]);
         let kinds = [("SRT", "srt"), ("VTT", "vtt"), ("Text", "txt"), ("Lyrics LRC", "lrc"), ("JSON", "json")].map(|(n, k)| (n, formats.split(',').any(|x| x == k), Item::Format(k)));
         self.chips("Save as", "One or several", &kinds);
-        let folder = std::path::Path::new(out_dir).file_name().map_or_else(|| out_dir.to_string(), |n| n.to_string_lossy().into_owned());
-        let folder: String = folder.chars().take(24).collect();
-        let chosen = if out_dir.is_empty() { "Choose a folder\u{2026}".to_string() } else { format!("In {folder}") };
-        let place = if out_dir.is_empty() { "Next to each video or audio file" } else { out_dir };
-        self.chips("Save to", place, &[("Next to the file", out_dir.is_empty(), Item::OutHere), (chosen.as_str(), !out_dir.is_empty(), Item::OutPick)]);
+        if let Some(dir) = dictagram::data::exports_dir() {
+            self.group(vec![row("Save to", &dir.display().to_string(), Right::Value("Open".into()), Item::ExportsOpen)]);
+        } else {
+            let folder = std::path::Path::new(out_dir).file_name().map_or_else(|| out_dir.to_string(), |n| n.to_string_lossy().into_owned());
+            let folder: String = folder.chars().take(24).collect();
+            let chosen = if out_dir.is_empty() { "Choose a folder\u{2026}".to_string() } else { format!("In {folder}") };
+            let place = if out_dir.is_empty() { "Next to each video or audio file" } else { out_dir };
+            self.chips("Save to", place, &[("Next to the file", out_dir.is_empty(), Item::OutHere), (chosen.as_str(), !out_dir.is_empty(), Item::OutPick)]);
+        }
         self.styles(style);
         if let Some(j) = job.as_ref().filter(|j| j.state == JobState::Done) {
             self.title("Subtitles");
@@ -1858,9 +1841,6 @@ pub fn draw(p: &mut Painter, m: &Model, w: u32, h: u32, s: f32, scroll: f32, gla
     g.hits.retain(|(a, _)| a[1] + a[3] / 2.0 > 62.0 * s);
     let column_right = g.x + g.w;
     g.sidebar(m.tab, pill, open);
-    if matches!(m.update, crate::update::State::Found(_) | crate::update::State::Ready(_)) {
-        g.update_dot(m.entered);
-    }
     let name = match m.tab { Tab::Dictation if m.words.open => "My words", Tab::Dictation if m.say_open => "Commands", Tab::Dictation => "Dictation", Tab::Files => "Transcribe", Tab::History => "History", Tab::About if NEWS.load(std::sync::atomic::Ordering::SeqCst) => "What\u{2019}s new", Tab::About => "About", Tab::Agents => "AI agents", _ => "Languages" };
     let a = [g.x, 16.0 * s, (name.chars().count() as f32 * 8.4 + 34.0) * s, 30.0 * s];
     crate::overlay::slab(&mut g.pix, a, 15.0 * s, [12, 12, 15], true, s);

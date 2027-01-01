@@ -78,8 +78,9 @@ pub fn again(shared: Arc<Mutex<Shared>>, audio: String, forced: Option<String>, 
 }
 
 fn ready(engine: &mut Option<Engine>) -> Result<&mut Engine, String> {
-    if engine.is_none() {
-        let mut new = Engine::open(models_dir()).map_err(|_| "Models are missing. Open Settings and download a language.")?;
+    let dir = models_dir();
+    if engine.as_ref().is_none_or(|e| e.models_path() != dir) {
+        let mut new = Engine::open(dir).map_err(|_| "Models are missing. Open Settings and download a language.")?;
         new.prefer(&crate::sys::keyboard_languages());
         *engine = Some(new);
     }

@@ -4,6 +4,12 @@ use std::path::{Path, PathBuf};
 
 use crate::json::{self, Node, quote};
 
+/// Only an explicit opt-in counts. The upstream agent_server key defaulted to true.
+pub fn enabled(settings: &str) -> bool {
+    let mut values = settings.lines().filter_map(|line| line.strip_prefix("agent_integration="));
+    values.next() == Some("true") && values.next().is_none()
+}
+
 /// The name our server and skill go by.
 pub const NAME: &str = "dictagram";
 const SKILL: &str = include_str!("../assets/skill/SKILL.md");
@@ -490,6 +496,15 @@ pub fn manual(cli: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn agent_access_fails_closed() {
+        for settings in ["", "agent_server=true", "agent_integration=false", "agent_integration=1",
+                         "agent_integration=true\nagent_integration=false"] {
+            assert!(!super::enabled(settings));
+        }
+        assert!(super::enabled("history=false\r\nagent_integration=true\r\n"));
+    }
+
     use super::*;
 
     fn sandbox(tag: &str) -> Roots {

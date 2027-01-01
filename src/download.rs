@@ -202,6 +202,7 @@ fn gunzip(d: &[u8]) -> Result<Vec<u8>, String> {
 
 /// Written beside and renamed into place, so a half-written model is never taken for a whole one.
 fn place(dir: &Path, name: &str, data: &[u8]) -> Result<(), String> {
+    dictagram::model_integrity::verify(name, data)?;
     let new = dir.join(format!("{name}.new"));
     // on the disk before it takes the name: a power cut must not leave an empty "model"
     let write = || -> std::io::Result<()> {
@@ -221,7 +222,7 @@ pub fn fetch(dir: &Path, pack: Pack, stop: &AtomicBool, report: &dyn Fn(News)) -
     let (name, size, id) = pack;
     // an empty file is not a model: fetch it again
     if std::fs::metadata(dir.join(name)).is_ok_and(|m| m.len() > 0) {
-        return Ok(());
+        return dictagram::model_integrity::read(&dir.join(name)).map(|_| ());
     }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     if free_space(dir).is_some_and(|free| free < size as u64 * 3) {
@@ -283,12 +284,6 @@ pub fn import(dir: &Path, path: &Path) -> Result<&'static str, String> {
         return Ok(pack.0);
     }
     let pack = known.find(|p| p.0 == file && p.0.ends_with(".tzf") && data.starts_with(b"TZF")).ok_or(UNKNOWN)?;
-    // a cut or damaged file must not take the place of a model that works: it has to load first
-    if let Ok(vad) = std::fs::read(dir.join("silero_vad.onnx"))
-        && tinyasr::Models::load(tinyasr::Files { asr: &data, vad: &vad }).is_err()
-    {
-        return Err("this model file is damaged or incomplete".into());
-    }
     place(dir, pack.0, &data)?;
     discard(dir, pack.0);
     Ok(pack.0)
@@ -296,6 +291,16 @@ pub fn import(dir: &Path, path: &Path) -> Result<&'static str, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_download_has_an_installed_checksum() {
+        let hashes = include_str!("../assets/models.sha256");
+        assert_eq!(hashes.lines().count(), super::BASE.len() + super::PACKS.len());
+        for (name, _, _) in super::BASE.iter().chain(super::PACKS.iter()) {
+            assert_eq!(hashes.lines().filter(|l| l.split_once("  ").unwrap().1 == *name).count(), 1);
+        }
+    }
+
+
     /// Needs the installed models (works on copies): cargo test -- --ignored import_keeps
     #[test]
     #[ignore]

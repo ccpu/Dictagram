@@ -46,7 +46,7 @@ static STAGE: AtomicU32 = AtomicU32::new(0);
 static PROGRESS: AtomicU32 = AtomicU32::new(0);
 static ERROR: Mutex<String> = Mutex::new(String::new());
 static DESKTOP: AtomicBool = AtomicBool::new(true);
-static AUTOSTART: AtomicBool = AtomicBool::new(true);
+static AUTOSTART: AtomicBool = AtomicBool::new(false);
 /// Set when a running Dictagram was closed for the update, so that it comes back.
 static RELAUNCH: AtomicBool = AtomicBool::new(false);
 
@@ -174,6 +174,12 @@ fn close_app() -> bool {
     }
 }
 
+// The elevated installer must neither follow a user-supplied path nor edit a stale backup.
+fn custom_data() -> bool {
+    std::env::var_os("DICTAGRAM_DATA").is_some()
+        || places().settings.with_file_name("data_path.txt").try_exists().unwrap_or(true)
+}
+
 /// The app keeps this switch in its settings and writes the startup entry from it, so both are set.
 fn set_autostart(exe: &Path, on: bool) -> Result<(), String> {
     let file = places().settings;
@@ -270,7 +276,9 @@ fn install() -> Result<(), String> {
     reg_number(k.hive, k.entry, "EstimatedSize", ((bytes.len() as u64 + cli_size + kept) / 1024) as u32);
     reg_number(k.hive, k.entry, "NoModify", 1);
     reg_number(k.hive, k.entry, "NoRepair", 1);
-    set_autostart(&exe, AUTOSTART.load(SeqCst))?;
+    if !custom_data() {
+        set_autostart(&exe, AUTOSTART.load(SeqCst))?;
+    }
     PROGRESS.store(100, SeqCst);
     Ok(())
 }
@@ -387,6 +395,10 @@ fn draw(ui: &mut Ui) -> Pixmap {
         0 => {
             centred(ui, &mut pix, &places().dir.display().to_string(), 188.0, 11.0, GREY, false);
             for (label, on, id, y) in [("Desktop shortcut", DESKTOP.load(SeqCst), 2, 226.0), ("Start with Windows", AUTOSTART.load(SeqCst), 3, 266.0)] {
+                if id == 3 && custom_data() {
+                    centred(ui, &mut pix, "Manage startup in Dictagram settings.", y, 12.5, GREY, false);
+                    continue;
+                }
                 ui.painter.text(&mut pix, label, 40.0 * s, y * s, 220.0 * s, 14.0 * s, WHITE, false, None);
                 fill(&mut pix, [300.0 * s, y * s, 40.0 * s, 22.0 * s], 11.0 * s, if on { [41, 158, 222, 255] } else { [58, 60, 72, 255] });
                 disc(&mut pix, if on { 329.0 * s } else { 311.0 * s }, (y + 11.0) * s, 8.5 * s, WHITE);
@@ -499,7 +511,7 @@ fn main() {
     if update {
         DESKTOP.store(p.desktop.join("Dictagram.lnk").exists(), SeqCst);
     }
-    if let Some(line) = std::fs::read_to_string(&p.settings).ok().and_then(|s| s.lines().find(|l| l.starts_with("autostart=")).map(str::to_string)) {
+    if !custom_data() && let Some(line) = std::fs::read_to_string(&p.settings).ok().and_then(|s| s.lines().find(|l| l.starts_with("autostart=")).map(str::to_string)) {
         AUTOSTART.store(line == "autostart=true" && !blocked(), SeqCst);
     }
     if args.iter().any(|a| a == "--quiet") {

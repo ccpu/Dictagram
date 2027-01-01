@@ -22,8 +22,6 @@ mod popup;
 mod render;
 mod settings;
 mod sys;
-mod unpack;
-mod update;
 mod words;
 mod worker;
 
@@ -57,16 +55,6 @@ use crate::settings::{Item, Tab};
 use crate::sys::{Config, wide};
 use crate::worker::{Cmd, Shared};
 
-/// Tells the windows that something about an update changed.
-pub(crate) fn update_news(hwnd: isize) -> impl Fn() + Clone + Send + 'static {
-    move || {
-        PAGE_NEWS.store(true, Ordering::SeqCst);
-        news(hwnd);
-    }
-}
-
-/// What the tray icon is showing about updates, and whether the last notice was about one.
-static TRAY_NEWS: Mutex<Option<(String, bool)>> = Mutex::new(None);
 static UPDATE_NOTICE: AtomicBool = AtomicBool::new(false);
 
 const WM_ENGINE: u32 = WM_APP + 1;
@@ -122,6 +110,7 @@ enum After {
     Import,
     ChooseFolder,
     ChooseOut,
+    ChooseData,
     ExportHistory,
     SaveAudio(String),
 }
@@ -696,7 +685,6 @@ impl App {
             polishing,
             clock: self.since.elapsed().as_secs_f32(),
             message: self.message.clone(),
-            update: update::waiting().is_some(),
         };
         // slides up into place when it opens
         let left = if self.cfg.motion { 1.0 - (self.born.elapsed().as_secs_f32() / 0.22).min(1.0) } else { 0.0 };
@@ -935,7 +923,6 @@ impl App {
             self.balloon(&n);
             self.status = n;
         }
-        self.mark_update();
         for (id, text, audio) in results {
             let Some(target) = self.pending.remove(&id) else {
                 history::discard(&audio);
@@ -950,21 +937,6 @@ impl App {
         if page_news {
             self.check_edit();
             self.refresh();
-        }
-    }
-
-    /// Shows a waiting update: the dot on the tray icon, and once a notice that leads to About.
-    fn mark_update(&mut self) {
-        let news = update::waiting();
-        let mut shown = TRAY_NEWS.lock().unwrap();
-        if *shown != news {
-            set_tray(self.main, NIM_MODIFY);
-            *shown = news;
-        }
-        drop(shown);
-        if let Some(n) = update::announce() {
-            self.balloon(&n);
-            UPDATE_NOTICE.store(true, Ordering::SeqCst);
         }
     }
 
@@ -989,10 +961,6 @@ impl App {
         }
         let tray = matches!(kind, Menu::Tray);
         if tray {
-            if let Some((version, ready)) = update::waiting() {
-                let label = if ready { format!("Update to {version} and restart") } else { format!("Download version {version}") };
-                list.extend([popup::entry(7, &label, false), popup::separator()]);
-            }
             list.extend([popup::entry(1, "Start dictation", false), popup::entry(2, "Transcribe audio file\u{2026}", false)]);
             if !self.history.is_empty() {
                 list.push(popup::entry(6, "Copy last dictation", false));
@@ -1121,10 +1089,6 @@ impl App {
                 return Some(After::OpenFile);
             }
             3 => self.show_page(),
-            7 => match update::waiting() {
-                Some((_, true)) => update::install(update_news(self.main as isize)),
-                _ => update::check(true, update_news(self.main as isize)),
-            },
             4 => {
                 self.keep_edits();
                 unsafe {
@@ -1235,11 +1199,7 @@ impl App {
             Hit::Send => self.finish(),
             Hit::Gear => {
                 self.leave();
-                if update::waiting().is_some() {
-                    self.open_about();
-                } else {
-                    self.show_page();
-                }
+                self.show_page();
             }
             Hit::Language => {
                 // a click on the pill while the menu is up has just closed it
@@ -1322,7 +1282,7 @@ impl App {
             // one chosen language is a lock: nothing else is written
             let forced = (only.len() == 1).then(|| only[0].clone());
             let only = if only.is_empty() { self.cfg.active() } else { only };
-            let _ = self.files.send(jobs::Request { path, mixed: self.cfg.mixed && forced.is_none(), forced, style, only, formats: self.cfg.formats.clone(), out: (!self.cfg.out_dir.is_empty()).then(|| PathBuf::from(&self.cfg.out_dir)) });
+            let _ = self.files.send(jobs::Request { path, mixed: self.cfg.mixed && forced.is_none(), forced, style, only, formats: self.cfg.formats.clone(), out: dictagram::data::exports_dir().or_else(|| (!self.cfg.out_dir.is_empty()).then(|| PathBuf::from(&self.cfg.out_dir))) });
     }
 }
 
@@ -1338,30 +1298,17 @@ fn add_tray(hwnd: HWND) {
     set_tray(hwnd, NIM_ADD);
 }
 
-/// The tray icon, with a red dot and a telling tooltip while a new version waits.
+/// The tray icon for this personal build.
 fn set_tray(hwnd: HWND, action: u32) {
-    let news = update::waiting();
     let mut tray = tray_data(hwnd);
     tray.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     tray.uCallbackMessage = WM_TRAY;
     // the small size, drawn for it, not the big one scaled down
     unsafe {
         let side = GetSystemMetrics(SM_CXSMICON);
-        tray.hIcon = if news.is_some() {
-            let mut pix = mark::draw(side as u32);
-            let n = side as f32;
-            canvas::disc(&mut pix, n * 0.72, n * 0.28, n * 0.28, [255, 255, 255, 255]);
-            canvas::disc(&mut pix, n * 0.72, n * 0.28, n * 0.21, [255, 69, 58, 255]);
-            sys::icon_from(&pix)
-        } else {
-            LoadImageW(GetModuleHandleW(null()), 1 as *const u16, IMAGE_ICON, side, side, 0) as HICON
-        };
+        tray.hIcon = LoadImageW(GetModuleHandleW(null()), 1 as *const u16, IMAGE_ICON, side, side, 0) as HICON;
     }
-    let tip = match &news {
-        Some((version, true)) => format!("Dictagram: version {version} is ready to install"),
-        Some((version, false)) => format!("Dictagram: version {version} is available"),
-        None => "Dictagram".into(),
-    };
+    let tip = "Dictagram (personal)";
     for (to, from) in tray.szTip.iter_mut().zip(tip.encode_utf16().take(127)) {
         *to = from;
     }
@@ -1379,6 +1326,10 @@ const MODELS: &str = "Model files\0*.gz;*.tzf\0All files\0*.*\0";
 fn save_as(owner: HWND, name: &str, filter: &str, extension: &str) -> Option<PathBuf> {
     #[cfg(feature = "uitest")]
     return sys::picked().into_iter().next();
+    let initial = dictagram::data::exports_dir().map(|dir| {
+        let _ = std::fs::create_dir_all(&dir);
+        wide(&dir.to_string_lossy())
+    });
     let (filter, extension) = (wide(filter), wide(extension));
     let mut buf = vec![0u16; 1024];
     for (to, from) in buf.iter_mut().zip(name.encode_utf16()) {
@@ -1389,6 +1340,7 @@ fn save_as(owner: HWND, name: &str, filter: &str, extension: &str) -> Option<Pat
     o.hwndOwner = owner;
     o.lpstrFilter = filter.as_ptr();
     o.lpstrDefExt = extension.as_ptr();
+    o.lpstrInitialDir = initial.as_ref().map_or(null(), |dir| dir.as_ptr());
     o.lpstrFile = buf.as_mut_ptr();
     o.nMaxFile = buf.len() as u32;
     o.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
@@ -1438,6 +1390,29 @@ fn after(what: After) {
         None
     });
     match what {
+        After::ChooseData => {
+            let Some(to) = folders::choose(owner, "Choose an empty private folder. The original files will stay in place.") else { return };
+            with(|a| {
+                let busy = {
+                    let s = a.shared.lock().unwrap();
+                    !s.queue.is_empty() || s.job.as_ref().is_some_and(|j| matches!(j.state, jobs::JobState::Running | jobs::JobState::Waiting))
+                };
+                let downloading = a.board.lock().unwrap().values().any(|t| !matches!(t.phase, downloads::Phase::Failed(_)));
+                if busy || downloading || a.visible || a.mic.is_some() || !a.pending.is_empty() {
+                    a.status = "Finish dictation, transcription and downloads first.".into();
+                } else if let Ok(_moving) = folders::MOVING.try_lock() {
+                    a.keep_edits();
+                    a.status = match dictagram::data::relocate(&to) {
+                        Ok(()) => "Folder changed. The previous files are still in place.".into(),
+                        Err(e) => e,
+                    };
+                } else {
+                    a.status = "Wait for the model move to finish.".into();
+                }
+                a.refresh();
+                None
+            });
+        }
         After::ChooseOut => {
             let Some(dir) = folders::choose(owner, "Where should subtitles be saved?") else { return };
             with(|a| {
@@ -1552,10 +1527,6 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         WM_FIELD | WM_ENGINE => {
             if msg == WM_ENGINE {
                 NEWS.store(false, Ordering::SeqCst);
-                // a portable copy has its new files in place and only has to start again
-                if update::restart_wanted() {
-                    unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
-                }
             }
             if APP.with(|a| a.try_borrow_mut().is_err()) {
                 unsafe { SetTimer(hwnd, RETRY, 100, None) };
@@ -1678,7 +1649,19 @@ fn fetch_pack(name: &str) -> Result<(), String> {
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    match args.next().as_ref().and_then(|a| a.to_str()) {
+    let first = args.next();
+    let command = first.as_ref().and_then(|a| a.to_str());
+    if !matches!(command, Some("--render" | "--promo")) {
+        if let Err(e) = dictagram::data::prepare() {
+            if matches!(command, Some("--selftest" | "--download")) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+            sys::tell(&e);
+            return;
+        }
+    }
+    match command {
         Some("--render") => return render::render(args.next().unwrap_or_else(|| ".".into()).as_ref()),
         Some("--promo") => return render::promo(args.next().unwrap_or_else(|| ".".into()).as_ref()),
         Some("--selftest") => return jobs::selftest(args.next().unwrap_or_default().into(), args.next().unwrap_or_default().into()),
@@ -1707,18 +1690,14 @@ fn main() {
             }
             return;
         }
-        if let Some(home) = dictagram::portable() {
-            let trial = sys::data_dir().join("write.test");
-            if std::fs::write(&trial, b"").is_err() {
-                sys::tell(&format!("Dictagram cannot write in\n{}\n\nMove the whole folder to a place you can write to, such as Documents or a USB drive.", home.display()));
-                return;
-            }
-            let _ = std::fs::remove_file(trial);
-            unpack::sweep(home);
-            dictagram::agents::skill_beside(home);
-        }
         sys::heal_autostart();
-        dictagram::agents::refresh_skills(&dictagram::agents::Roots::here());
+        let cfg = Config::load();
+        if cfg.agent_server {
+            if let Some(home) = dictagram::portable() {
+                dictagram::agents::skill_beside(home);
+            }
+            dictagram::agents::refresh_skills(&dictagram::agents::Roots::here());
+        }
         let instance = GetModuleHandleW(null());
         let icon = LoadIconW(instance, 1 as *const u16);
         for (name, proc) in [(&class, main_proc as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (&page_class, page::page_proc), (&popup_class, popup_proc)] {
@@ -1747,7 +1726,7 @@ fn main() {
         });
         let now = Instant::now();
         let mut app = App {
-            main, page, popup, painter: Painter::new(), cfg: Config::load(), shared, tx, files, staged: Vec::new(), status: String::new(),
+            main, page, popup, painter: Painter::new(), cfg, shared, tx, files, staged: Vec::new(), status: String::new(),
             mic: None, visible: false, finishing: false, utterance: 0, pending: HashMap::new(), target: null_mut(), since: now, spoken: Duration::ZERO,
             message: String::new(), centre: 0, bottom: 0, ps: s, hits: Vec::new(), born: now, back: None, back_of: null_mut(), regrab: None,
             heard: String::new(), commands: Default::default(), say_open: false, say_picking: false, pill: Default::default(), swapped: now, copied: None, down: None, tap: false, latched: false, stopping: false, spoiled: false, quiet: false,
@@ -1766,8 +1745,6 @@ fn main() {
             app.balloon(concat!("Dictagram was updated to version ", env!("CARGO_PKG_VERSION"), ". Click to see what is new."));
             UPDATE_NOTICE.store(true, Ordering::SeqCst);
         }
-        update::AUTO.store(app.cfg.auto_update, Ordering::SeqCst);
-        update::watch(update_news(main as isize));
         // a first run gets its own window: welcome, languages, how to speak
         if sys::installed().is_empty() {
             app.tab = Tab::Languages;
@@ -1790,10 +1767,6 @@ fn main() {
         }
         mute::back_now(); // never leave the speakers silent behind
         Shell_NotifyIconW(NIM_DELETE, &tray_data(main));
-        // a portable copy that has just been updated comes back as the new one
-        if update::restart_wanted() && let Some(home) = dictagram::portable() {
-            CloseHandle(mutex); // or the new one would find us still here
-            let _ = std::process::Command::new(home.join("Dictagram.exe")).spawn();
-        }
+        CloseHandle(mutex);
     }
 }

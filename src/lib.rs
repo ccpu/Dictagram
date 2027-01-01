@@ -1,15 +1,17 @@
 pub mod agents;
 pub mod asr;
+pub mod data;
 pub mod draft;
 pub mod json;
 pub mod lexicon;
+pub mod model_integrity;
 pub mod subs;
 pub mod wav;
 
 use std::path::{Path, PathBuf};
 
 /// The folder of a portable copy: the one the program is in, when it holds `portable.txt`.
-/// Such a copy keeps everything it writes in there, so the folder can be carried anywhere.
+/// By default, data and models travel with it.
 pub fn portable() -> Option<&'static Path> {
     static HOME: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     HOME.get_or_init(|| {
@@ -19,8 +21,9 @@ pub fn portable() -> Option<&'static Path> {
     .as_deref()
 }
 
-/// Where settings, history, recordings and words are kept.
-pub fn data_dir() -> PathBuf {
+pub use data::data_dir;
+
+fn default_data_dir() -> PathBuf {
     match portable() {
         Some(home) => home.join("data"),
         None => PathBuf::from(std::env::var_os("APPDATA").unwrap_or_else(|| ".".into())).join("Dictagram"),
@@ -49,9 +52,12 @@ fn folder_read(written: &str, home: Option<&Path>) -> Option<PathBuf> {
     Some(home.map_or_else(|| written.to_path_buf(), |h| h.join(written)))
 }
 
-/// DICTAGRAM_MODELS, else the folder chosen in Settings. Else a portable copy uses its own
+/// A unified profile owns its models. Otherwise use DICTAGRAM_MODELS, the chosen folder, portable
 /// models/, and an installed one models/ next to the program or %LOCALAPPDATA%\Dictagram\models.
 pub fn models_dir() -> PathBuf {
+    if let Some(root) = data::root() {
+        return root.join("models");
+    }
     if let Some(d) = std::env::var_os("DICTAGRAM_MODELS") {
         return d.into();
     }

@@ -34,7 +34,7 @@ In PowerShell put `&` before the quoted path. Quote every file path.
 | `transcribe <files...>` | prints what is said |
 | `subtitles <files...>` | drafts subtitles and prints page 1 |
 | `review <draft> <page>` | prints another page |
-| `finish <draft>` | writes the files beside each file and prints their paths |
+| `finish <draft>` | writes files in `exports` under the chosen data folder, otherwise beside each input, and prints their paths |
 | `languages` | lists the installed languages |
 | `help` | all options |
 

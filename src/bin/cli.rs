@@ -47,10 +47,19 @@ Exit code: 0 all done, 1 something failed, 2 wrong usage.
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if !matches!(args.first().map(String::as_str), None | Some("help" | "--help" | "-h" | "version" | "--version")) {
+        if let Err(e) = dictagram::data::prepare() {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
     let rest = args.get(1..).unwrap_or_default();
     let result = match args.first().map(String::as_str) {
         None | Some("help" | "--help" | "-h") => say(HELP).map(|_| 0),
         Some("version" | "--version") => say(concat!(env!("CARGO_PKG_VERSION"), "\n")).map(|_| 0),
+        Some("skill" | "agents" | "mcp") if !agents::enabled(&app_file("settings.txt")) => {
+            Err(Fail::Run(mcp::OFF.into()))
+        }
         // the file names this very program, so an agent can call it from anywhere
         Some("skill") => say(&SKILL.replace("{CLI}", &std::env::current_exe().map_or_else(|_| "dictagram-cli".into(), |p| p.display().to_string()))).map(|_| 0),
         Some("languages") => options(rest).and_then(|o| listed(o.json)).and_then(|text| say(&format!("{text}\n")).map(|_| 0)),
@@ -226,6 +235,14 @@ fn known(names: &[String]) -> Vec<String> {
     lines.map(|l| l.split_once('=').map_or(l, |(_, written)| written).to_string()).chain(names.iter().cloned()).collect()
 }
 
+fn export_target(file: &Path, out: Option<&Path>) -> Result<PathBuf, String> {
+    let Some(dir) = out.map(Path::to_owned).or_else(dictagram::data::exports_dir) else {
+        return Ok(file.to_owned());
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot write to {}: {e}", dir.display()))?;
+    Ok(dir.join(file.file_name().ok_or("the file has no name")?))
+}
+
 fn one(e: &mut Engine, o: &Options, file: &Path, subtitles: bool, step: &mut dyn FnMut(f32) -> bool) -> Result<Done, String> {
     if !file.is_file() {
         return Err("there is no such file".into());
@@ -233,13 +250,7 @@ fn one(e: &mut Engine, o: &Options, file: &Path, subtitles: bool, step: &mut dyn
     let (language, words) = transcribe_file(e, file, o.forced.as_deref(), &mut |part, _| step(part))?;
     let mut pending = None;
     let written = if subtitles {
-        let target = match &o.out {
-            Some(dir) => {
-                std::fs::create_dir_all(dir).map_err(|e| format!("cannot write to {}: {e}", dir.display()))?;
-                dir.join(file.file_name().ok_or("the file has no name")?)
-            }
-            None => file.to_path_buf(),
-        };
+        let target = export_target(file, o.out.as_deref())?;
         if o.review {
             let made = draft::create(&drafts(), &target, &o.formats, subs::cues(&words, o.style), known(&o.names))?;
             pending = Some(made.page(1)?);
@@ -477,7 +488,7 @@ fn rows(args: &[String]) -> Result<(), Fail> {
         let (lang, words) = transcribe_file(&mut e, &f, forced.as_deref(), &mut |_, _| true)?;
         let spent = t.elapsed().as_millis();
         if save {
-            export(&f, &words, style, &formats)?;
+            export(&export_target(&f, None)?, &words, style, &formats)?;
         }
         let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
         writeln!(sink, "{name}\t{lang}\t1.00\t{ms}\t{spent}\t{}", join(&words).replace('\n', " ")).map_err(|e| e.to_string())?;

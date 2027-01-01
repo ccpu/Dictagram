@@ -35,8 +35,6 @@ pub struct View {
     #[allow(dead_code)]
     pub clock: f32,
     pub message: String,
-    /// A new version is waiting: the gear carries a red dot.
-    pub update: bool,
 }
 
 /// What the window will cover: the backdrop, the screen x of its centre and y of its bottom edge.
@@ -381,10 +379,6 @@ pub fn draw(p: &mut Painter, v: &View, s: f32, _behind: Behind) -> (Pixmap, Vec<
     let gear = [gx - k(18.0), cy - k(18.0), k(36.0), k(36.0)];
     slab(&mut pix, gear, k(18.0), PILL, true, s);
     stamp(&mut pix, include_bytes!("../assets/telegram/settings.png"), gx, cy, k(22.0), WHITE);
-    if v.update {
-        disc(&mut pix, gx + k(11.5), cy - k(11.5), k(6.0), [12, 12, 15, 255]);
-        disc(&mut pix, gx + k(11.5), cy - k(11.5), k(4.25), [255, 69, 58, 255]);
-    }
     hits.push((gear, Hit::Gear));
 
     // language pill: globe, name, chevron; a new language rolls in from below

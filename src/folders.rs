@@ -9,6 +9,9 @@ use dictagram::{models_choice, models_dir};
 
 use crate::sys::wide;
 
+// The legacy model mover runs on a background thread. Never race it with a profile copy.
+pub static MOVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The Windows folder picker.
 pub fn choose(owner: HWND, title: &str) -> Option<PathBuf> {
     #[cfg(feature = "uitest")]
@@ -64,6 +67,10 @@ fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
 /// Moves the model files to the chosen folder and remembers it. A folder that holds other
 /// things gets a subfolder of its own, so nothing is mixed up.
 pub fn relocate(chosen: &Path) -> Result<PathBuf, String> {
+    let _moving = MOVING.try_lock().map_err(|_| "A folder change is in progress.")?;
+    if dictagram::data::root().is_some() {
+        return Err("Change the data folder under About.".into());
+    }
     // the variable wins over any choice: moving the files would leave the app looking at nothing
     if std::env::var_os("DICTAGRAM_MODELS").is_some() {
         return Err("The models folder is set by DICTAGRAM_MODELS; remove that variable first".into());

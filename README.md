@@ -1,3 +1,5 @@
+> **Personal branch.** Use the [local build guide](docs/001-personal/build.md) and [checklist](.ai/tasks/001-personal/001-windows-build.md). The portable build excludes the updater and starts with agent access, history, audio retention and Windows startup off. The upstream instructions below describe a different build.
+
 <p align="center"><img src="assets/Icon/Dictagram-256.png" width="120" alt="Dictagram icon"></p>
 <h1 align="center">Dictagram</h1>
 <p align="center"><b>Private, offline voice typing for Windows</b><br>Speech to text on your own PC, built on the recognizer Telegram open-sourced.</p>
@@ -80,7 +82,17 @@ Planned for future updates, with no fixed dates yet:
 2. Windows may show a SmartScreen warning because the installer is not code-signed yet. Choose **More info → Run anyway**. (The full source is in this repo if you would rather build it yourself.)
 3. On first run, a setup window suggests languages from your keyboards, downloads the models and shows how to dictate. Add or remove languages later under **Languages**; for English mixed with Persian, take **English + Persian** and **English, Russian, Ukrainian** (the stronger English model).
 
-**Portable, no install:** download [`Dictagram-Portable.zip`](https://github.com/Evilenor/Dictagram/releases/latest/download/Dictagram-Portable.zip), unzip it to a folder you can write to (Documents, a USB drive) and run `Dictagram.exe`. Settings, history, recordings, your words and the models all stay in that folder, so you can carry it to another PC without downloading the models again. It updates itself too.
+**Portable, no install:** download [`Dictagram-Portable.zip`](https://github.com/Evilenor/Dictagram/releases/latest/download/Dictagram-Portable.zip), unzip it to a folder you can write to (Documents, a USB drive) and run `Dictagram.exe`. By default, settings, history, recordings, your words and the models all stay in that folder, so you can carry it to another PC without downloading the models again. It updates itself too.
+
+## One folder for everything
+
+Go to **About → Your data → Use one folder for everything**. Choose an empty private folder outside your current data and models folders. Finish active downloads, dictation and transcription first, including CLI jobs. Allow space for a second copy of your models and recordings.
+
+Dictagram copies settings, custom words, history and logs into the chosen folder, with `models`, `recordings`, `drafts` and `exports` underneath. After the copy succeeds, the app and CLI use that folder. New subtitle and text exports go into `exports`. Explicit destinations such as `--out-dir` and Save As still work. Existing exports outside Dictagram and destinations saved in unfinished drafts stay where they were.
+
+The originals remain as a backup. Keep them private. The default folder (`data` beside a portable app or `%APPDATA%\Dictagram` for an installation) holds `data_path.txt`. If the drive is unavailable, reconnect it before starting. To return to the original backup, quit the app and CLI and rename that pointer file. Later changes in the new folder will stay there.
+
+For scripts, set `DICTAGRAM_DATA` to an absolute path to use a profile directly without copying anything. It takes precedence over the picker. With a unified folder, models always come from its `models` subfolder. Without one, existing model and export settings still apply.
 
 ## How to use
 

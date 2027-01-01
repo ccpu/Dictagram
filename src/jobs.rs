@@ -105,8 +105,9 @@ pub fn spawn(shared: Arc<Mutex<Shared>>, notify: impl Fn() + Send + 'static) -> 
             notify();
             // a panic fails this file only: without this the thread died and no later file ever ran
             let out = catch_unwind(AssertUnwindSafe(|| -> Result<(String, Vec<(f32, String)>, String), String> {
-                if engine.is_none() {
-                    let mut new = Engine::open(models_dir())?;
+                let dir = models_dir();
+                if engine.as_ref().is_none_or(|e| e.models_path() != dir) {
+                    let mut new = Engine::open(dir)?;
                     new.prefer(&crate::sys::keyboard_languages());
                     engine = Some(new);
                 }

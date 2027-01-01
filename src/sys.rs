@@ -28,8 +28,6 @@ pub struct Config {
     /// Say how to get the words back when they may not have landed.
     pub paste_note: bool,
     pub autostart: bool,
-    /// Look for new versions and download them; installing is still asked.
-    pub auto_update: bool,
     /// Seconds of silence that end hands-free dictation; 0 keeps listening.
     pub auto_stop: u32,
     /// Microphone by name; empty: the Windows default.
@@ -100,7 +98,7 @@ pub fn versions_seen(now: &str, used_before: bool) -> (bool, String) {
     if before.is_empty() {
         before = if used_before { "0.1.4" } else { now }.into();
     }
-    let updated = crate::update::newer(now, &before);
+    let updated = crate::changelog::newer(now, &before);
     let since = if unread.is_empty() { before } else { unread };
     let _ = std::fs::write(dir.join("news.txt"), &since);
     (updated, since)
@@ -108,27 +106,6 @@ pub fn versions_seen(now: &str, used_before: bool) -> (bool, String) {
 
 pub fn news_read(now: &str) {
     let _ = std::fs::write(data_dir().join("news.txt"), now);
-}
-
-/// A drawn picture as a Windows icon; the caller destroys it.
-pub fn icon_from(pix: &tiny_skia::Pixmap) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
-    use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, ICONINFO};
-    let (w, h) = (pix.width() as i32, pix.height() as i32);
-    let mut bgra = Vec::with_capacity((w * h * 4) as usize);
-    for p in pix.pixels() {
-        let c = p.demultiply();
-        bgra.extend([c.blue(), c.green(), c.red(), c.alpha()]);
-    }
-    let zeros = vec![0u8; ((w + 15) / 16 * 2 * h) as usize];
-    unsafe {
-        let color = CreateBitmap(w, h, 1, 32, bgra.as_ptr().cast());
-        let mask = CreateBitmap(w, h, 1, 1, zeros.as_ptr().cast());
-        let icon = CreateIconIndirect(&ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color });
-        DeleteObject(color as _);
-        DeleteObject(mask as _);
-        icon
-    }
 }
 
 pub fn data_dir() -> PathBuf {
@@ -140,7 +117,7 @@ pub fn data_dir() -> PathBuf {
 impl Config {
     /// As installed: Right Ctrl.
     pub fn new() -> Config {
-        Config { lang: String::new(), mixed: true, paragraphs: true, paste: true, enter: false, find_box: true, largest_box: false, paste_note: true, autostart: false, auto_update: true, auto_stop: 0, mic: String::new(), history: true, subtitles: String::new(), file_langs: String::new(), archived: String::new(), formats: "srt".into(), talk_key: "rctrl".into(), talk_mode: "tap-hold".into(), panel: "normal".into(), sounds: false, no_period: false, latin_digits: false, voice_commands: true, live_commands: true, say_lang: String::new(), agent_server: true, keep_ready: 30, out_dir: String::new(), panel_style: "live".into(), panel_top: false, motion: true, cancel_vk: VK_ESCAPE as u32, cancel_mods: 0, mute: true, paste_way: "ctrl-v".into(), keep_clipboard: false, keep_audio: 5, again_vk: AGAIN_ARROW, again_mods: 0 }
+        Config { lang: String::new(), mixed: true, paragraphs: true, paste: true, enter: false, find_box: true, largest_box: false, paste_note: true, autostart: false, auto_stop: 0, mic: String::new(), history: false, subtitles: String::new(), file_langs: String::new(), archived: String::new(), formats: "srt".into(), talk_key: "rctrl".into(), talk_mode: "tap-hold".into(), panel: "normal".into(), sounds: false, no_period: false, latin_digits: false, voice_commands: true, live_commands: true, say_lang: String::new(), agent_server: false, keep_ready: 30, out_dir: String::new(), panel_style: "live".into(), panel_top: false, motion: true, cancel_vk: VK_ESCAPE as u32, cancel_mods: 0, mute: true, paste_way: "ctrl-v".into(), keep_clipboard: false, keep_audio: 0, again_vk: AGAIN_ARROW, again_mods: 0 }
     }
 
     pub fn load() -> Config {
@@ -149,6 +126,7 @@ impl Config {
 
     fn read(text: &str) -> Config {
         let mut c = Config::new();
+        c.agent_server = dictagram::agents::enabled(text);
         // 0.1.5 wrote "mute=false" for everyone who never chose it; that is turned on once
         let mut chosen = false;
         // up to 0.1.7 "voice_commands=false" was written for everyone: both are turned on once
@@ -168,7 +146,6 @@ impl Config {
                 "largest_box" => c.largest_box = v == "true",
                 "paste_note" => c.paste_note = v == "true",
                 "autostart" => c.autostart = v == "true",
-                "auto_update" => c.auto_update = v == "true",
                 "auto_stop" => c.auto_stop = v.parse().unwrap_or(0),
                 "mic" => c.mic = v.to_string(),
                 "history" => c.history = v == "true",
@@ -185,7 +162,6 @@ impl Config {
                 "voice_commands" => c.voice_commands = v == "true",
                     "live_commands" => c.live_commands = v == "true",
                 "say_lang" => c.say_lang = v.to_string(),
-                "agent_server" => c.agent_server = v != "false",
                 "keep_ready" => c.keep_ready = v.parse().unwrap_or(c.keep_ready),
                 "out_dir" => c.out_dir = v.to_string(),
                 "panel_style" if PANEL_STYLES.contains(&v) => c.panel_style = v.to_string(),
@@ -225,8 +201,8 @@ impl Config {
     pub fn save(&self) {
         let c = self;
         let text = format!(
-            "lang={}\nmixed={}\nparagraphs={}\npaste={}\nenter={}\nautostart={}\nauto_update={}\nauto_stop={}\nmic={}\nhistory={}\nsubtitles={}\narchived={}\nfile_langs={}\nformats={}\ntalk_key={}\ntalk_mode={}\npanel={}\nsounds={}\nno_period={}\nlatin_digits={}\nvoice_commands={}\nagent_server={}\nkeep_ready={}\nfind_box={}\nlargest_box={}\npaste_note={}\nout_dir={}\n",
-            c.lang, c.mixed, c.paragraphs, c.paste, c.enter, c.autostart, c.auto_update, c.auto_stop, c.mic, c.history, c.subtitles, c.archived, c.file_langs, c.formats, c.talk_key, c.talk_mode, c.panel, c.sounds, c.no_period, c.latin_digits, c.voice_commands, c.agent_server, c.keep_ready, c.find_box, c.largest_box, c.paste_note, c.out_dir
+            "lang={}\nmixed={}\nparagraphs={}\npaste={}\nenter={}\nautostart={}\nauto_stop={}\nmic={}\nhistory={}\nsubtitles={}\narchived={}\nfile_langs={}\nformats={}\ntalk_key={}\ntalk_mode={}\npanel={}\nsounds={}\nno_period={}\nlatin_digits={}\nvoice_commands={}\nagent_integration={}\nkeep_ready={}\nfind_box={}\nlargest_box={}\npaste_note={}\nout_dir={}\n",
+            c.lang, c.mixed, c.paragraphs, c.paste, c.enter, c.autostart, c.auto_stop, c.mic, c.history, c.subtitles, c.archived, c.file_langs, c.formats, c.talk_key, c.talk_mode, c.panel, c.sounds, c.no_period, c.latin_digits, c.voice_commands, c.agent_server, c.keep_ready, c.find_box, c.largest_box, c.paste_note, c.out_dir
         );
         let more = format!(
             "panel_style={}\npanel_top={}\nmotion={}\ncancel_vk={}\ncancel_mods={}\nmute={}\npaste_way={}\nkeep_clipboard={}\nkeep_audio={}\npaste_again_vk={}\npaste_again_mods={}\nlive_commands={}\nsay_lang={}\nmute_set=1\nvoice_set=1\n",
@@ -1414,6 +1390,15 @@ pub fn languages() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn private_settings_require_opt_in() {
+        for c in [super::Config::new(), super::Config::read("agent_server=true\nauto_update=true\n")] {
+            assert!(!c.agent_server && !c.autostart && !c.history);
+            assert_eq!(c.keep_audio, 0);
+        }
+        assert!(super::Config::read("agent_integration=true").agent_server);
+    }
+
     #[test]
     fn spoken_commands_are_on_until_switched_off() {
         let old = super::Config::read("voice_commands=false\n");

@@ -18,7 +18,7 @@ const ABOUT: &str = "Speech to text that runs on this Windows PC; audio never le
 
 const TOOLS: &str = r#"[
 {"name":"transcribe","title":"Transcribe audio or video","description":"Turn the speech in audio or video files on this PC into text.","inputSchema":{"type":"object","properties":{"files":{"type":"array","items":{"type":"string"},"minItems":1,"description":"Absolute paths of the files"},"language":{"type":"string","description":"The one language spoken, e.g. fa, en, tr. Leave out to detect it."},"languages":{"type":"array","items":{"type":"string"},"description":"When the speech mixes languages: the codes to choose between"}},"required":["files"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
-{"name":"make_subtitles","title":"Draft subtitles","description":"Step 1 of 2. Transcribes each audio or video file into a draft and returns page 1 of its numbered lines. No file is written yet: read every page (read_draft), then call finish_subtitles.","inputSchema":{"type":"object","properties":{"files":{"type":"array","items":{"type":"string"},"minItems":1,"description":"Absolute paths of the files"},"formats":{"type":"array","items":{"type":"string","enum":["srt","vtt","txt","lrc","json"]},"description":"Default: srt"},"style":{"type":"string","enum":["standard","short","words"],"description":"standard: one line per subtitle; short: shorter lines; words: one word each"},"out_dir":{"type":"string","description":"Absolute folder for the new files; default: beside each file"},"names":{"type":"array","items":{"type":"string"},"description":"Names and terms you expect, spelled right: near misses are pointed out"},"language":{"type":"string","description":"The one language spoken, e.g. fa, en, tr. Leave out to detect it."},"languages":{"type":"array","items":{"type":"string"},"description":"When the speech mixes languages: the codes to choose between"}},"required":["files"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}},
+{"name":"make_subtitles","title":"Draft subtitles","description":"Step 1 of 2. Transcribes each audio or video file into a draft and returns page 1 of its numbered lines. No file is written yet: read every page (read_draft), then call finish_subtitles.","inputSchema":{"type":"object","properties":{"files":{"type":"array","items":{"type":"string"},"minItems":1,"description":"Absolute paths of the files"},"formats":{"type":"array","items":{"type":"string","enum":["srt","vtt","txt","lrc","json"]},"description":"Default: srt"},"style":{"type":"string","enum":["standard","short","words"],"description":"standard: one line per subtitle; short: shorter lines; words: one word each"},"out_dir":{"type":"string","description":"Absolute folder for the new files; default: exports in the selected data folder, otherwise beside each file"},"names":{"type":"array","items":{"type":"string"},"description":"Names and terms you expect, spelled right: near misses are pointed out"},"language":{"type":"string","description":"The one language spoken, e.g. fa, en, tr. Leave out to detect it."},"languages":{"type":"array","items":{"type":"string"},"description":"When the speech mixes languages: the codes to choose between"}},"required":["files"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}},
 {"name":"read_draft","title":"Read a page of a subtitle draft","description":"Returns one page of a draft: its lines, the doubtful ones and the page's code.","inputSchema":{"type":"object","properties":{"draft":{"type":"string"},"page":{"type":"integer","minimum":1}},"required":["draft","page"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
 {"name":"finish_subtitles","title":"Correct a draft and write the files","description":"Step 2 of 2. Writes the subtitle files once you have read every page. Existing files are never overwritten.","inputSchema":{"type":"object","properties":{"draft":{"type":"string"},"codes":{"type":"array","items":{"type":"string"},"description":"The code at the end of every page"},"fixes":{"type":"array","items":{"type":"object","properties":{"line":{"type":"integer","minimum":1},"text":{"type":"string","description":"The whole corrected line; empty drops it"}},"required":["line","text"],"additionalProperties":false},"description":"Every line that has a mistake"},"keep":{"type":"array","items":{"type":"integer"},"description":"Doubtful lines you checked and that are right"}},"required":["draft","codes"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}},
 {"name":"list_languages","title":"List installed languages","description":"The speech models installed on this PC. Only these languages can be transcribed.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}}
@@ -27,10 +27,10 @@ const TOOLS: &str = r#"[
 /// Switched off on Dictagram's AI agents page. Read on every request, so it applies at once to
 /// agents that are already running.
 fn off() -> bool {
-    !cfg!(test) && super::setting(&super::app_file("settings.txt"), "agent_server") == "false"
+    !cfg!(test) && !dictagram::agents::enabled(&super::app_file("settings.txt"))
 }
 
-const OFF: &str = "Dictagram's agent server is switched off. The person can turn it on in Dictagram, under AI agents.";
+pub(super) const OFF: &str = "Dictagram's agent server is switched off. The person can turn it on in Dictagram, under AI agents.";
 
 pub fn serve() -> i32 {
     let (send, lines) = channel();
@@ -44,6 +44,10 @@ pub fn serve() -> i32 {
     let mut waiting = VecDeque::new();
     loop {
         let Some(line) = waiting.pop_front().or_else(|| lines.recv().ok()) else { return 0 };
+        if !dictagram::data::still_current() {
+            eprintln!("Data folder changed or unavailable. Restart the agent server.");
+            return 1;
+        }
         if let Some(reply) = handle(&line, &lines, &mut waiting) {
             write(&reply);
         }

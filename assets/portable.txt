@@ -1,14 +1,20 @@
 Dictagram, portable.
 
-While this file sits beside Dictagram.exe, everything stays in this folder:
+While this file sits beside Dictagram.exe, these folders are used by default:
 
   data\      settings, history, recordings and your words
   models\    the speech models you download
 
+To store everything together somewhere else, open About > Your data.
+Pick an empty private folder. The app copies your data and models there
+and puts new exports in exports\. Keep data\data_path.txt with the app.
+The previous files remain as a backup. If you chose an external folder,
+moving the portable app alone will not carry that folder with it.
+
 Start:   run Dictagram.exe.
 Move:    quit Dictagram from its tray icon, then move or copy the whole folder.
 Models:  to skip the download, copy the files from another PC's models folder into models\.
-Updates: the same as the installed app; your data and models are left as they are.
+Updates require a new local build. This copy has no built-in updater.
 
 Unzip it to a place you can write to (Documents, a USB drive), not into Program Files.
 "Start with Windows" is remembered per computer.

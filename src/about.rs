@@ -7,7 +7,14 @@ impl Page<'_> {
             return self.releases();
         }
         self.hero("about", 128.0, Self::paint_about);
-        self.update_card(m);
+        self.title("Your data");
+        let managed = std::env::var_os("DICTAGRAM_DATA").is_some();
+        let label = if managed { "Data folder set by DICTAGRAM_DATA" } else { "Data folder" };
+        let mut rows = vec![row(label, &m.data_folder, Right::Value("Open".into()), Item::DataFolder)];
+        if !managed {
+            rows.push(row("Use one folder for everything", "Copies data and models. New exports go here too.", Right::Value("Choose\u{2026}".into()), Item::DataChoose));
+        }
+        self.group(rows);
         self.news_card();
         self.support();
         self.title("Built on");
@@ -26,7 +33,6 @@ impl Page<'_> {
         ]);
         self.tiles(&[
             ("Source code", "Open source, GPL-3.0", Item::Web("https://github.com/Evilenor/Dictagram")),
-            ("Your data", "Settings and history folder", Item::DataFolder),
         ]);
         let (s, x, w, y) = (self.s, self.x, self.w, self.y);
         self.text("An independent project, not made by or affiliated with Telegram.", x, y, w, 11.5, GREY, false, Some(Align::Center));
@@ -52,50 +58,10 @@ impl Page<'_> {
             fill(&mut self.pix, beside, 10.5 * s, [65, 156, 255, 52]);
             self.text("Portable", beside[0], beside[1] + 2.5 * s, beside[2], 11.5, LINK, true, Some(Align::Center));
         }
-        let line = self.fit("Made for Telegram users who care about privacy", room, 13.5);
+        let line = self.fit("Personal build · Built-in updates disabled", room, 13.5);
         self.text(&line, left, y + 63.0 * s, room, 13.5, WHITE, true, None);
         let line = self.fit("Speak and it types. Your voice never leaves this PC.", room, 12.5);
         self.text(&line, left, y + 88.0 * s, room, 12.5, GREY, false, None);
-    }
-
-    /// Where the update stands, and whether it is looked after automatically: one card.
-    fn update_card(&mut self, m: &Model) {
-        use crate::update::State;
-        const GOOD: Rgba = [74, 201, 126, 255];
-        const BAD: Rgba = [229, 78, 70, 255];
-        let check = Some(("Check now", Item::UpdateCheck));
-        let (label, note, mark, tint, action) = match &m.update {
-            State::Unknown => ("Not checked yet".to_string(), "New versions come from GitHub".to_string(), '\u{E72C}', LINK, check),
-            State::Checking => ("Looking for a new version\u{2026}".into(), "Asking GitHub".into(), '\u{E72C}', LINK, None),
-            State::Latest => ("You are up to date".into(), concat!("Version ", env!("CARGO_PKG_VERSION"), " is the latest").into(), '\u{E73E}', GOOD, check),
-            State::Unpublished => ("No release is published yet".into(), "Nothing to install".into(), '\u{E946}', LINK, check),
-            State::Found(r) => (format!("Version {} is available", r.version), "Your settings and models stay".into(), '\u{E896}', LINK, Some(("Download", Item::UpdateGet))),
-            State::Downloading(r) => (format!("Downloading version {}\u{2026}", r.version), String::new(), '\u{E896}', LINK, None),
-            State::Ready(r) => (format!("Version {} is ready", r.version), "Restarts by itself; nothing is lost".into(), '\u{E896}', LINK, Some(("Update now", Item::UpdateInstall))),
-            State::Failed(e) => ("The update did not work".into(), e.clone(), '\u{E7BA}', BAD, Some(("Try again", Item::UpdateCheck))),
-        };
-        if matches!(m.update, State::Downloading(_)) {
-            self.fetching(&label);
-            return;
-        }
-        let (s, x, w, y) = (self.s, self.x, self.w, self.y);
-        self.card([x, y, w, 124.0 * s], 24.0);
-        disc(&mut self.pix, x + 38.0 * s, y + 37.0 * s, 20.0 * s, [tint[0], tint[1], tint[2], 40]);
-        self.p.glyph(&mut self.pix, mark, x + 38.0 * s, y + 37.0 * s, 17.0 * s, tint);
-        let room = w - if action.is_some() { 216.0 * s } else { 86.0 * s };
-        let label = self.fit(&label, room, 15.0);
-        self.text(&label, x + 70.0 * s, y + 17.0 * s, room, 15.0, WHITE, true, None);
-        let note = self.fit(&note, room, 12.0);
-        self.text(&note, x + 70.0 * s, y + 41.0 * s, room, 12.0, GREY, false, None);
-        if let Some((t, item)) = action {
-            self.button(x + w - 134.0 * s, y + 20.0 * s, t, LINK, item);
-        }
-        fill(&mut self.pix, [x + 20.0 * s, y + 75.0 * s, w - 40.0 * s, s.max(1.0)], 0.0, [255, 255, 255, 18]);
-        self.text("Download updates automatically", x + 22.0 * s, y + 90.0 * s, w - 100.0 * s, 13.0, WHITE, false, None);
-        let item = Item::AutoUpdate(!m.auto_update);
-        self.switch(x + w - 62.0 * s, y + 88.0 * s, m.auto_update, Some(item));
-        self.hits.push(([x, y + 76.0 * s, w, 48.0 * s], item));
-        self.y += 138.0 * s;
     }
 
     /// The door to the releases, with a dot while some are unread.

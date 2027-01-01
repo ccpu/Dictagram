@@ -68,18 +68,39 @@ pub fn since() -> String {
 
 /// How many releases came after `version`: the first that many in the list.
 pub fn newer_than(version: &str) -> usize {
-    releases().iter().take_while(|r| crate::update::newer(r.version, version)).count()
+    releases().iter().take_while(|r| newer(r.version, version)).count()
+}
+
+fn numbers(v: &str) -> Option<[u32; 3]> {
+    let mut out = [0; 3];
+    let mut parts = v.trim().trim_start_matches('v').split('.');
+    for n in &mut out {
+        match parts.next() {
+            Some(p) => *n = p.parse().ok()?,
+            None => break,
+        }
+    }
+    parts.next().is_none().then_some(out)
+}
+
+pub fn newer(tag: &str, than: &str) -> bool {
+    matches!((numbers(tag), numbers(than)), (Some(a), Some(b)) if a > b)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn versions() {
+        assert!(newer("v0.2.0", "0.1.0") && newer("0.10", "0.9.9") && newer("v1", "0.1.0"));
+        assert!(!newer("v0.1.0", "0.1.0") && !newer("v0.0.9", "0.1.0") && !newer("nightly", "0.1.0") && !newer("1.2.3.4", "0.1.0"));
+    }
 
     #[test]
     fn every_build_says_what_it_brought() {
         let all = releases();
         assert_eq!(all[0].version, env!("CARGO_PKG_VERSION"));
-        assert!(all.windows(2).all(|w| crate::update::newer(w[0].version, w[1].version)), "newest first");
+        assert!(all.windows(2).all(|w| newer(w[0].version, w[1].version)), "newest first");
         let listed = all.iter().map(|r| 1 + r.items.len()).sum::<usize>();
         assert_eq!(listed, TEXT.lines().filter(|l| !l.trim().is_empty()).count(), "a line was not understood");
         for r in all {

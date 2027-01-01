@@ -181,8 +181,12 @@ pub fn pack_for(dir: &std::path::Path, lang: &str) -> Option<PathBuf> {
 }
 
 impl Engine {
+    pub fn models_path(&self) -> &std::path::Path {
+        &self.dir
+    }
+
     pub fn open(dir: PathBuf) -> Result<Engine, String> {
-        let read = |n: &str| std::fs::read(dir.join(n)).map_err(|e| format!("{n}: {e}"));
+        let read = |n: &str| crate::model_integrity::read(&dir.join(n));
         let vad = read("silero_vad.onnx")?;
         let mut lid = lid::Model::from_bytes(&read("tinylid.bin")?).map_err(|e| format!("tinylid.bin: {e}"))?;
         lid.set_vad(&vad).map_err(|e| format!("silero_vad.onnx: {e}"))?;
@@ -244,7 +248,9 @@ impl Engine {
         if let Some(m) = self.loaded.get(&path) {
             return Ok(m.clone());
         }
-        let mut m = Models::load_file(&path, self.dir.join("silero_vad.onnx")).map_err(|_| {
+        let asr = crate::model_integrity::read(&path)?;
+        let vad = crate::model_integrity::read(&self.dir.join("silero_vad.onnx"))?;
+        let mut m = Models::load(tinyasr::Files { asr: &asr, vad: &vad }).map_err(|_| {
             let name = path.file_stem().unwrap_or_default().to_string_lossy();
             format!("The model {name} is damaged. Remove it under Languages and download it again.")
         })?;
@@ -252,7 +258,7 @@ impl Engine {
         // optional: splits long text into paragraphs, as Telegram does
         let para = self.dir.join("tinypar.tpar");
         if self.paragraphs && para.exists() {
-            let _ = m.set_para_file(Some(&para));
+            m.set_para(Some(&crate::model_integrity::read(&para)?))?;
         }
         let m = Rc::new(m); // freed with the engine, once it has been idle
         self.loaded.insert(path, m.clone());
