@@ -357,16 +357,20 @@ fn key(vk: u16, up: bool) {
     if true {
         return note("keys.txt", &format!("{vk}{} ", if up { '-' } else { '+' }));
     }
+    let input = key_input(vk, up);
+    unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) };
+}
+
+fn key_input(vk: u16, up: bool) -> INPUT {
     // the scan code a real keyboard would send: some web views drop keys that come without one
     let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
     // End, the arrows, the Windows keys and the right-hand Ctrl and Alt are "extended" keys
     let extended = matches!(vk, 0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0x5C | 0xA3 | 0xA5);
     let flags = if up { KEYEVENTF_KEYUP } else { 0 } | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
-    let input = INPUT {
+    INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
-    };
-    unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) };
+    }
 }
 
 /// Ctrl + End: after a click put the keyboard in a box, new words go after the old ones.
@@ -525,33 +529,45 @@ fn give_back_now(owner: HWND, held: &Held) {
 
 /// Types the words as a keyboard would, for programs that refuse a paste. A new line goes as
 /// Shift + Enter, so a chat does not send half a message.
-fn type_text(text: &str) {
+fn type_text(window: HWND, text: &str, direct: bool) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     #[cfg(feature = "uitest")]
     if true {
-        return note("typed.txt", &format!("[{}]\n", text.replace('\n', "|")));
+        note("typed.txt", &format!("[{}]\n", text.replace('\n', "|")));
+        return true;
     }
-    let send = |unit: u16, flags: u32| {
-        let input = INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: 0, wScan: unit, dwFlags: KEYEVENTF_UNICODE | flags, time: 0, dwExtraInfo: 0 } },
-        };
-        unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) };
-    };
-    for (i, unit) in text.encode_utf16().filter(|&u| u != 13).enumerate() {
-        if unit == 10 {
-            key(VK_SHIFT, false);
-            key(VK_RETURN, false);
-            key(VK_RETURN, true);
-            key(VK_SHIFT, true);
-        } else {
-            send(unit, 0);
-            send(unit, KEYEVENTF_KEYUP);
+    if direct && let Some(sent) = crate::field::insert_at_caret(window, text) {
+        return sent;
+    }
+    // Give slower editors time between small bursts. Keep surrogate pairs and Shift + Enter together.
+    let mut chars = text.chars().filter(|&ch| ch != '\r').peekable();
+    let mut inputs = Vec::with_capacity(32);
+    while chars.peek().is_some() {
+        inputs.clear();
+        for ch in chars.by_ref().take(8) {
+            if ch == '\n' {
+                inputs.extend([key_input(VK_SHIFT, false), key_input(VK_RETURN, false), key_input(VK_RETURN, true), key_input(VK_SHIFT, true)]);
+                continue;
+            }
+            for &unit in ch.encode_utf16(&mut [0; 2]).iter() {
+                for flags in [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP] {
+                    let key = KEYBDINPUT { wVk: 0, wScan: unit, dwFlags: flags, time: 0, dwExtraInfo: 0 };
+                    inputs.push(INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: key } });
+                }
+            }
         }
-        // a slow program loses keys that come all at once
-        if i % 32 == 31 {
-            std::thread::sleep(std::time::Duration::from_millis(3));
+        if unsafe { GetForegroundWindow() } != window {
+            return false;
+        }
+        let count = inputs.len() as u32;
+        if unsafe { SendInput(count, inputs.as_ptr(), size_of::<INPUT>() as i32) } != count {
+            return false;
+        }
+        if chars.peek().is_some() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
+    true
 }
 
 /// Lets go of held modifiers, which would turn the keys that follow into something else.
@@ -564,17 +580,20 @@ fn let_go() {
 }
 
 /// Puts the words into the window that has the focus, the chosen way. `keep`: what the clipboard
-/// held comes back afterwards. `landed` says whether the paste is still believed to have worked.
-pub fn put(owner: HWND, text: &str, way: &str, keep: bool, enter: bool, landed: fn() -> u32) -> bool {
+/// held comes back afterwards.
+pub fn put(owner: HWND, window: HWND, text: &str, way: &str, keep: bool, enter: bool) -> Result<(), &'static str> {
+    const INTERRUPTED: &str = "Typing stopped. Check the text box before retrying.";
     // The original "type" mode keeps a Ctrl + V fallback. Type only skips even the snapshot.
     let copy = way != TYPE_ONLY;
     let had = if copy && keep { clipboard_held(owner) } else { None };
     if copy && !set_clipboard(owner, text) {
-        return false;
+        return Err("The clipboard is busy, the text was not copied.");
     }
     let_go();
     if matches!(way, "type" | TYPE_ONLY) {
-        type_text(text);
+        if !type_text(window, text, !copy) {
+            return Err(INTERRUPTED);
+        }
     } else {
         let chord: &[u16] = match way {
             "shift-insert" => &[VK_SHIFT, VK_INSERT],
@@ -590,14 +609,17 @@ pub fn put(owner: HWND, text: &str, way: &str, keep: bool, enter: bool, landed: 
         }
     }
     if let Some(had) = had {
-        give_back(owner as isize, had, landed);
+        give_back(owner as isize, had, crate::field::missed);
     }
     if enter {
         std::thread::sleep(std::time::Duration::from_millis(120));
+        if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } != window {
+            return Err(INTERRUPTED);
+        }
         key(VK_RETURN, false);
         key(VK_RETURN, true);
     }
-    true
+    Ok(())
 }
 
 /// A moment after a paste, the clipboard gets back what it held, unless the words did not land

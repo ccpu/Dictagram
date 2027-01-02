@@ -252,6 +252,36 @@ fn class_of(window: HWND) -> String {
     String::from_utf16_lossy(&name[..n])
 }
 
+/// Native editors (including Notepad) can take the whole selection replacement at once.
+/// Only fall back to keystrokes when no edit message was sent. A timeout can still land.
+pub fn insert_at_caret(window: HWND, text: &str) -> Option<bool> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GetGUIThreadInfo};
+    let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    if unsafe { GetGUIThreadInfo(0, &mut info) } == 0 || info.hwndFocus.is_null() {
+        return None;
+    }
+    if info.hwndActive != window || unsafe { GetAncestor(info.hwndFocus, GA_ROOT) } != window {
+        return Some(false);
+    }
+    replace_selection(info.hwndFocus, text)
+}
+
+fn replace_selection(edit: HWND, text: &str) -> Option<bool> {
+    use windows_sys::Win32::UI::Controls::EM_REPLACESEL;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ES_READONLY, GWL_STYLE, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW};
+    if !matches!(class_of(edit).as_str(), "Edit" | "RichEdit20W" | "RICHEDIT50W" | "RichEditD2DPT") {
+        return None;
+    }
+    if unsafe { GetWindowLongPtrW(edit, GWL_STYLE) } as i32 & ES_READONLY != 0 {
+        return Some(false);
+    }
+    let words = crate::sys::wide(&text.replace('\r', "").replace('\n', "\r\n"));
+    // TRUE keeps the replacement undoable. The timeout result reports delivery, not the edit's reply.
+    Some(unsafe {
+        SendMessageTimeoutW(edit, EM_REPLACESEL, 1, words.as_ptr() as isize, SMTO_ABORTIFHUNG | SMTO_BLOCK, 1000, null_mut()) != 0
+    })
+}
+
 /// The desktop or the taskbar has the focus, so there is nowhere to type.
 fn is_shell(window: HWND) -> bool {
     ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland"].contains(&class_of(window).as_str())
@@ -630,6 +660,26 @@ fn way_for(window: HWND, seek: Seek, reused: &mut bool) -> Way {
 mod tests {
     use super::*;
     use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible};
+
+    #[test]
+    fn native_edit_replaces_only_the_selection_with_the_whole_dictation() {
+        use crate::sys::wide;
+        use windows_sys::Win32::UI::Controls::EM_SETSEL;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, ES_MULTILINE, GetWindowTextW, SendMessageW};
+
+        unsafe {
+            let edit = CreateWindowExW(0, wide("Edit").as_ptr(), wide("Before old after").as_ptr(),
+                ES_MULTILINE as u32, 0, 0, 500, 200, null_mut(), null_mut(), null_mut(), null());
+            assert!(!edit.is_null());
+            SendMessageW(edit, EM_SETSEL, 7, 10);
+            let sent = replace_selection(edit, "Hello, how you doing today?\nسلام 👋");
+            let mut buf = [0u16; 128];
+            let n = GetWindowTextW(edit, buf.as_mut_ptr(), buf.len() as i32);
+            DestroyWindow(edit);
+            assert_eq!(sent, Some(true));
+            assert_eq!(String::from_utf16_lossy(&buf[..n as usize]), "Before Hello, how you doing today?\r\nسلام 👋 after");
+        }
+    }
 
     /// Reads the open windows without touching them and names the box each one would get.
     #[test]
