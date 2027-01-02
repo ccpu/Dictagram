@@ -784,7 +784,7 @@ dependencies = [
 
 [[package]]
 name = "tinyasr"
-version = "0.1.0"
+version = "0.2.0+1aeee83863b9"
 
 [[package]]
 name = "tinyvec"

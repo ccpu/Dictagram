@@ -60,7 +60,8 @@ impl Page<'_> {
         }
         let line = self.fit("Personal build · Built-in updates disabled", room, 13.5);
         self.text(&line, left, y + 63.0 * s, room, 13.5, WHITE, true, None);
-        let line = self.fit("Speak and it types. Your voice never leaves this PC.", room, 12.5);
+        let engine = format!("TinyASR {} · API {}", tinyasr::VERSION, tinyasr::version());
+        let line = self.fit(&engine, room, 12.5);
         self.text(&line, left, y + 88.0 * s, room, 12.5, GREY, false, None);
     }
 

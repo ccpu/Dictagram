@@ -18,6 +18,8 @@ Choose **About → Your data → Use one folder for everything**. Pick an empty 
 
 ## Models and updates
 
+Open **Settings → About** to see the TinyASR engine version and API level under the personal build label. The characters after `+` identify the upstream commit. [Dictagram’s engine changes](../../engine/CHANGES.md) describe the local adaptations. Language packs have separate model pins.
+
 The executable has no built-in updater. Complete the [recurring security review](../../AGENTS.md#required-review-for-every-upstream-change) before adopting upstream changes.
 Use local TinyASR archives matching the pinned Git objects. The engine verifies the unpacked bytes against the SHA-256 list compiled into the app. Changing the approved models requires reviewing and rebuilding the list.
 
