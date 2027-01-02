@@ -29,7 +29,7 @@ Most voice typing sends your voice to a server. Dictagram does the opposite: the
 - **Fully offline.** No account, no cloud, no telemetry. The internet is used only to download language models and to check GitHub for updates (you can set updates to Manual).
 - **Live text** while you are still speaking, with automatic punctuation and language detection.
 - **73 languages**, mostly 30–40 MB per model, downloaded inside the app. Persian + English mixed speech is supported.
-- **Works in other apps**: finds the text box and pastes. If there is none, the words are kept and you are told to press Ctrl+V.
+- **Works in other apps**: finds the text box and pastes. Choose **Type without clipboard** to type directly and keep your clipboard untouched.
 - **Transcribe files**: audio and video to `.srt`, `.vtt`, `.txt`, `.lrc` and `.json`. Dictation always goes first. Click any subtitle line to fix it, then apply it to the files or save a new version. Not happy with a result? **Redo** it with new options; the earlier files stay.
 - **History you can replay**: play, seek, copy or save the audio of recent dictations; starred ones stay until you delete them.
 - **Quiet while you talk**: other sound on your PC is muted during dictation (on by default).
@@ -124,7 +124,9 @@ Yes, once your language model is downloaded. Dictation and file transcription ru
 The installer is not code-signed yet, so SmartScreen shows a warning for any new unsigned app. Choose **More info → Run anyway**, or build from source below.
 
 **The text did not paste. What happened?**
-If Dictagram cannot find a text box, it keeps your words and tells you to press Ctrl+V. Your dictation is also saved in **History**.
+By default, if Dictagram cannot find a text box, it copies your words so you can press Ctrl+V.
+
+To avoid copying, go to **Settings → Dictation → Paste**, keep **Paste into the active app** on and choose **Type without clipboard**. If the words don't appear, click the text box and use **Paste last again** (Right Ctrl + ← by default). This works even with history off.
 
 **Can it make subtitles?**
 Yes. Drop audio or video files into **Transcribe** and export `.srt`, `.vtt`, `.txt`, `.lrc` or `.json`.

@@ -477,14 +477,14 @@ pub fn lost() -> bool {
     LOST.swap(false, Relaxed)
 }
 
-/// What becomes of the words; they are on the clipboard in every case.
+/// Whether the target can accept the words.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Way {
     /// A text box has the keyboard: typed.
     Typed,
     /// The program does not say where the keyboard is: typed, with a note on how to get them back.
     Blind,
-    /// Nothing can take them: copied, with a note.
+    /// Nothing can take them: copy only if the chosen mode allows it.
     Copied,
 }
 
