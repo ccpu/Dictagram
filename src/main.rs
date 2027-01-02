@@ -330,10 +330,9 @@ impl App {
             // a space after the last paste, as between two dictations
             let spaced = sys::follows_on(window) && text.starts_with(char::is_alphanumeric);
             let text = if spaced { format!(" {text}") } else { text };
-            if sys::put(self.main, &text, &self.cfg.paste_way, self.cfg.keep_clipboard, false, field::missed) {
-                sys::pasted(window);
-            } else {
-                self.toast("The clipboard is busy, the text was not copied.");
+            match sys::put(self.main, window, &text, &self.cfg.paste_way, self.cfg.keep_clipboard, false) {
+                Ok(()) => sys::pasted(window),
+                Err(message) => self.toast(message),
             }
         }
     }
@@ -863,12 +862,12 @@ impl App {
         } else {
             text
         };
-        let sent = if paste {
-            sys::put(self.main, text, &self.cfg.paste_way, self.cfg.keep_clipboard && (way == field::Way::Typed || !self.cfg.paste_note), enter, field::missed)
-        } else {
-            sys::deliver(self.main, text, false, false)
-        };
-        if !sent {
+        if paste {
+            let keep = self.cfg.keep_clipboard && (way == field::Way::Typed || !self.cfg.paste_note);
+            if let Err(message) = sys::put(self.main, window, text, &self.cfg.paste_way, keep, enter) {
+                return self.balloon(message);
+            }
+        } else if !sys::deliver(self.main, text, false, false) {
             self.balloon("The clipboard is busy, the text was not copied.");
             return;
         }
