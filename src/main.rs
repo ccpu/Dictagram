@@ -320,6 +320,9 @@ impl App {
         };
         let window = unsafe { GetForegroundWindow() };
         if window == self.page || sys::out_of_reach(window) {
+            if self.cfg.paste_way == sys::TYPE_ONLY {
+                return self.toast("Select a text box and try again.");
+            }
             if sys::deliver(self.main, &text, false, false) {
                 self.toast("Copied. Press Ctrl + V.");
             }
@@ -767,7 +770,7 @@ impl App {
         dictagram::asr::tidy(text, self.cfg.no_period, self.cfg.latin_digits, commands.as_ref())
     }
 
-    /// Puts a finished dictation where it belongs: typed if something takes text, else copied.
+    /// Keeps the last dictation for retry and looks for its target.
     fn deliver(&mut self, id: u64, target: HWND, text: &str, audio: &str) -> bool {
         let tidied = self.tidy(text);
         let text = tidied.as_str();
@@ -808,7 +811,7 @@ impl App {
         }
     }
 
-    /// The text box has the keyboard, or there is none: the words are typed or copied.
+    /// The search for a text box has finished.
     fn place(&mut self) {
         for field::Job { id, window, text, way, before, .. } in field::done() {
             // closed with Escape while the box was being looked for
@@ -817,16 +820,39 @@ impl App {
                 self.type_out(window as HWND, &text, way, before);
             }
         }
-        if field::lost() && self.cfg.paste_note {
-            let note = "Not there? Press Ctrl + V.";
-            if self.visible { self.balloon(note) } else { self.toast(note) }
+        if field::lost() {
+            self.paste_note(field::Way::Blind);
         }
+    }
+
+    fn paste_note(&mut self, way: field::Way) {
+        if !self.cfg.paste_note || way == field::Way::Typed {
+            return;
+        }
+        let retry;
+        let note = if self.cfg.paste && self.cfg.paste_way == sys::TYPE_ONLY {
+            let shortcut = sys::again_name(self.cfg.again_mods, self.cfg.again_vk);
+            if shortcut.is_empty() {
+                "Check the text box. Nothing was copied."
+            } else {
+                retry = format!("Not there? Select a text box and press {shortcut}.");
+                &retry
+            }
+        } else if way == field::Way::Copied {
+            "Copied. Press Ctrl + V to paste it."
+        } else {
+            "Not there? Press Ctrl + V."
+        };
+        if self.visible { self.balloon(note) } else { self.toast(note) }
     }
 
     fn type_out(&mut self, window: HWND, text: &str, way: field::Way, before: Option<String>) {
         // the keyboard may have moved on while the box was being looked for
         let way = if unsafe { GetForegroundWindow() } == window { way } else { field::Way::Copied };
         let paste = way != field::Way::Copied;
+        if !paste && self.cfg.paste && self.cfg.paste_way == sys::TYPE_ONLY {
+            return self.paste_note(way);
+        }
         // Return is pressed only when the words are known to be in a box
         let enter = self.cfg.enter && way == field::Way::Typed;
         // a sentence that follows the last one gets a space, so the two don't stick together
@@ -855,15 +881,7 @@ impl App {
                 }
             }
         }
-        if !self.cfg.paste_note {
-            return;
-        }
-        let note = match way {
-            field::Way::Typed => return,
-            field::Way::Blind => "Not there? Press Ctrl + V.",
-            field::Way::Copied => "Copied. Press Ctrl + V to paste it.",
-        };
-        if self.visible { self.balloon(note) } else { self.toast(note) }
+        self.paste_note(way);
     }
 
     fn balloon(&self, text: &str) {
@@ -1134,7 +1152,7 @@ impl App {
         if self.shared.lock().unwrap().words.is_empty() {
             self.cancel();
         } else {
-            self.target = self.page; // never typed into our own window: copied, and kept in history
+            self.target = self.page; // never type into our own window
             self.finish();
         }
     }

@@ -1767,22 +1767,28 @@ pub fn draw(p: &mut Painter, m: &Model, w: u32, h: u32, s: f32, scroll: f32, gla
             }
             if section == 3 {
             g.title("After you speak");
+            let type_only = m.paste && m.paste_way == crate::sys::TYPE_ONLY;
+            let note = if type_only { "Show a retry note" } else { "Show the Ctrl + V note" };
             g.group(vec![
                 row("Paste into the active app", "Otherwise it is only copied", Right::Switch(m.paste), Item::Paste),
                 row("Press Enter after pasting", "Sends chat messages by itself", Right::Switch(m.enter), Item::Enter),
-                row("Show the Ctrl + V note", "When the words may not have landed", Right::Switch(m.paste_note), Item::PasteNote),
+                row(note, "When the words may not have landed", Right::Switch(m.paste_note), Item::PasteNote),
             ]);
             if m.paste {
-                let ways = [("Ctrl + V", "ctrl-v"), ("Ctrl + Shift + V", "ctrl-shift-v"), ("Shift + Ins", "shift-insert"), ("Type it", "type")]
+                let ways = [("Ctrl + V", "ctrl-v"), ("Ctrl + Shift + V", "ctrl-shift-v"), ("Shift + Ins", "shift-insert"),
+                    ("Type it", "type"), ("Type without clipboard", crate::sys::TYPE_ONLY)]
                     .map(|(name, way)| (name, m.paste_way == way, Item::PasteWay(way)));
                 let does = match m.paste_way.as_str() {
                     "ctrl-shift-v" => "For terminals, and for pasting as plain text",
                     "shift-insert" => "The classic paste, for older programs and some terminals",
                     "type" => "Types the letters one by one, for apps that refuse a paste",
+                    crate::sys::TYPE_ONLY => "Types directly and leaves your clipboard untouched",
                     _ => "The usual paste, right for most apps",
                 };
                 g.chips("How the words get in", does, &ways);
-                g.group(vec![row("Give my clipboard back", "What you had copied returns after the paste", Right::Switch(m.keep_clipboard), Item::KeepClipboard)]);
+                if !type_only {
+                    g.group(vec![row("Give my clipboard back", "What you had copied returns after the paste", Right::Switch(m.keep_clipboard), Item::KeepClipboard)]);
+                }
             }
             g.title("Finding the text box");
             g.group(vec![

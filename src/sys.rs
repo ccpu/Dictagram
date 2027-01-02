@@ -80,7 +80,7 @@ pub struct Config {
     pub cancel_mods: u32,
     /// The speakers are silent while you speak.
     pub mute: bool,
-    /// How words get in: "ctrl-v", "shift-insert", "ctrl-shift-v" or "type".
+    /// How words get in, one of PASTE_WAYS.
     pub paste_way: String,
     /// The clipboard gets back what it held before a paste.
     pub keep_clipboard: bool,
@@ -260,7 +260,8 @@ pub fn again_name(mods: u32, vk: u32) -> String {
 }
 
 pub const PANEL_STYLES: [&str; 3] = ["live", "voice", "off"];
-pub const PASTE_WAYS: [&str; 4] = ["ctrl-v", "shift-insert", "ctrl-shift-v", "type"];
+pub const TYPE_ONLY: &str = "type-only";
+pub const PASTE_WAYS: [&str; 5] = ["ctrl-v", "shift-insert", "ctrl-shift-v", "type", TYPE_ONLY];
 
 
 const WORDS_HELP: &str = "# Dictagram: my words
@@ -546,13 +547,14 @@ fn let_go() {
 /// Puts the words into the window that has the focus, the chosen way. `keep`: what the clipboard
 /// held comes back afterwards. `landed` says whether the paste is still believed to have worked.
 pub fn put(owner: HWND, text: &str, way: &str, keep: bool, enter: bool, landed: fn() -> u32) -> bool {
-    let had = if keep { clipboard_held(owner) } else { None };
-    // typed words go to the clipboard too, so that Ctrl + V has them if they did not land
-    if !set_clipboard(owner, text) {
+    // The original "type" mode keeps a Ctrl + V fallback. Type only skips even the snapshot.
+    let copy = way != TYPE_ONLY;
+    let had = if copy && keep { clipboard_held(owner) } else { None };
+    if copy && !set_clipboard(owner, text) {
         return false;
     }
     let_go();
-    if way == "type" {
+    if matches!(way, "type" | TYPE_ONLY) {
         type_text(text);
     } else {
         let chord: &[u16] = match way {
@@ -1419,6 +1421,13 @@ mod tests {
             assert_eq!(c.keep_audio, 0);
         }
         assert!(super::Config::read("agent_integration=true").agent_server);
+    }
+
+    #[test]
+    fn typing_without_the_clipboard_is_opt_in() {
+        assert_eq!(Config::read("").paste_way, "ctrl-v");
+        assert_eq!(Config::read("paste_way=type").paste_way, "type");
+        assert_eq!(Config::read("paste_way=type-only\nkeep_clipboard=true").paste_way, TYPE_ONLY);
     }
 
     #[test]
